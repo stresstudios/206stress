@@ -26,7 +26,7 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
     .maybeSingle();
 
   return (
-    <section className="space-y-3 border-t border-ink/15 pt-5">
+    <section className="space-y-3 rounded-lg border border-edge p-5">
       <h2 className="font-medium text-ink">Google Calendar</h2>
       {conn?.is_active ? (
         <>
@@ -35,7 +35,7 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
             booked over anything on this calendar; they never see what your events are.
           </p>
           <form action="/api/google/disconnect" method="post">
-            <button type="submit" className="cursor-pointer text-sm text-bark underline hover:text-forest">
+            <button type="submit" className="cursor-pointer text-sm text-bark underline hover:text-leaf">
               Disconnect
             </button>
           </form>
@@ -50,7 +50,7 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
           </p>
           <a
             href="/api/google/oauth/start"
-            className="inline-block rounded-none bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep"
+            className="inline-block rounded-md bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep"
           >
             Link Google Calendar
           </a>
@@ -86,7 +86,7 @@ async function StaffSessions({ user }: { user: SessionUser }) {
       {sessions.length === 0 ? (
         <p className="text-sm text-bark">Nothing booked.</p>
       ) : (
-        <ul className="divide-y divide-ink/10 border-y border-ink/15">
+        <ul className="divide-y divide-edge rounded-lg border border-edge">
           {sessions.map((s) => (
             <li key={s.booking.id} className="p-4 text-sm">
               <p className="text-ink">
@@ -130,7 +130,7 @@ async function CustomerBookings() {
       {rows.length === 0 ? (
         <p className="text-sm text-bark">No bookings yet.</p>
       ) : (
-        <ul className="divide-y divide-ink/10 border-y border-ink/15">
+        <ul className="divide-y divide-edge rounded-lg border border-edge">
           {rows.map((b) => (
             <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm">
               <div>
@@ -160,7 +160,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
   return (
     <div className="space-y-8">
       {notice && (
-        <p role="status" className="rounded-none border border-ink/20 px-4 py-3 text-sm text-ink/85">
+        <p role="status" className="rounded-md border border-edge px-4 py-3 text-sm text-ink/85">
           {notice}
         </p>
       )}
@@ -172,7 +172,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
       )}
       <CustomerBookings />
       <p className="text-sm text-bark">
-        <Link href="/account/passkey" className="underline hover:text-forest">
+        <Link href="/account/passkey" className="underline hover:text-leaf">
           Manage your passkeys
         </Link>
       </p>
@@ -183,7 +183,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
 export default function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   return (
     <div className="space-y-8">
-      <h1 className="text-xl text-ink">Dashboard</h1>
+      <h1 className="text-2xl font-semibold text-ink">Dashboard</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
         <Dashboard searchParams={searchParams} />
       </Suspense>

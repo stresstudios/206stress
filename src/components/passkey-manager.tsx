@@ -81,7 +81,7 @@ export function PasskeyManager() {
 
   return (
     <div className="space-y-5">
-      <div className="space-y-3 border-t border-ink/15 pt-5">
+      <div className="space-y-3 rounded-lg border border-edge p-5">
         <p className="text-sm text-bark">
           {hasPasskey
             ? "You sign in with a passkey. Add one for each device you use."
@@ -89,7 +89,7 @@ export function PasskeyManager() {
         </p>
 
         {hasPasskey && (
-          <ul className="divide-y divide-sand text-sm">
+          <ul className="divide-y divide-edge text-sm">
             {passkeys.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div>
@@ -104,7 +104,7 @@ export function PasskeyManager() {
                   onClick={() => remove(p.id)}
                   disabled={busy || passkeys.length === 1}
                   title={passkeys.length === 1 ? "Add another passkey before removing your only one" : undefined}
-                  className="cursor-pointer text-bark underline hover:text-red-700 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-40"
+                  className="cursor-pointer text-bark underline hover:text-red-400 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-40"
                 >
                   Remove<span className="sr-only"> {p.friendly_name || "passkey"}</span>
                 </button>
@@ -117,16 +117,16 @@ export function PasskeyManager() {
           type="button"
           onClick={create}
           disabled={busy}
-          className={`w-full cursor-pointer rounded-none px-4 py-2.5 font-mono text-xs tracking-widest uppercase disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`w-full cursor-pointer rounded-md px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
             hasPasskey
-              ? "border border-forest text-forest hover:bg-moss"
+              ? "border border-leaf text-leaf hover:bg-moss"
               : "bg-forest text-white hover:bg-forest-deep"
           }`}
         >
           {busy ? "Working…" : hasPasskey ? "Add another passkey" : "Create a passkey"}
         </button>
         {error && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-red-400">
             {error}
           </p>
         )}
@@ -136,8 +136,8 @@ export function PasskeyManager() {
         href={next}
         className={
           hasPasskey
-            ? "inline-block rounded-none bg-forest px-5 py-2.5 font-mono text-xs tracking-widest uppercase text-white hover:bg-forest-deep"
-            : "inline-block text-sm text-bark underline hover:text-forest"
+            ? "inline-block rounded-md bg-forest px-5 py-2.5 text-sm font-medium text-white hover:bg-forest-deep"
+            : "inline-block text-sm text-bark underline hover:text-leaf"
         }
       >
         {hasPasskey ? "Continue" : "Not now"}

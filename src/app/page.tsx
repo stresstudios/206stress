@@ -1,42 +1,43 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { ServiceIcon } from "@/components/service-icon";
 import { priceLabel } from "@/lib/pricing";
 import { createPublicClient } from "@/lib/supabase/server";
 import type { Service } from "@/lib/types";
 
-async function Grid({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  const [{ show }, { data }] = await Promise.all([
-    searchParams,
-    createPublicClient().from("services").select("*").eq("is_active", true).order("sort_order"),
-  ]);
-  const all = (data ?? []) as Service[];
-  const services =
-    show === "sessions"
-      ? all.filter((s) => s.scheduling === "slot")
-      : show === "requests"
-        ? all.filter((s) => s.scheduling === "request")
-        : all;
-
-  if (!all.length) {
-    return <p className="text-center font-mono text-sm uppercase text-ink/60">Price list coming soon</p>;
-  }
+async function Services() {
+  const { data } = await createPublicClient()
+    .from("services")
+    .select("*")
+    .eq("is_active", true)
+    .order("sort_order");
+  const services = (data ?? []) as Service[];
+  if (!services.length) return <p className="text-bark">Sessions will be listed here soon.</p>;
 
   return (
-    <ul className="grid grid-cols-2 gap-x-6 gap-y-16 md:grid-cols-3 lg:grid-cols-4">
+    <ul className="grid gap-4 sm:grid-cols-2">
       {services.map((s) => {
         const { price, note } = priceLabel(s);
         return (
-          <li key={s.id}>
-            <Link href={`/book?service=${s.id}`} className="group flex flex-col items-center text-center">
-              <ServiceIcon
-                name={s.name}
-                className="h-28 w-28 text-ink transition-colors group-hover:text-forest sm:h-36 sm:w-36"
-              />
-              <span className="mt-8 font-mono text-sm tracking-widest text-ink uppercase">{s.name}</span>
-              <span className="mt-1 font-mono text-xs tracking-wider text-forest uppercase">{price}</span>
-              {note && <span className="font-mono text-[11px] tracking-wider text-ink/50 uppercase">{note}</span>}
-            </Link>
+          <li key={s.id} className="flex flex-col rounded-lg border border-edge p-5">
+            <h3 className="font-medium text-ink">{s.name}</h3>
+            {s.description && <p className="mt-1 text-sm text-bark">{s.description}</p>}
+            <p className="mt-3 text-sm">
+              <span className="font-medium text-leaf">{price}</span>
+              {note && <span className="text-bark"> · {note}</span>}
+            </p>
+            {s.details.length > 0 && (
+              <ul className="mt-3 list-disc space-y-1 pl-4 text-sm text-ink/80 marker:text-leaf">
+                {s.details.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-auto pt-4">
+              <Link href={`/book?service=${s.id}`} className="text-sm text-leaf underline-offset-4 hover:underline">
+                {s.scheduling === "slot" ? "Book a time" : "Start a request"}
+                <span className="sr-only">: {s.name}</span>
+              </Link>
+            </div>
           </li>
         );
       })}
@@ -44,16 +45,31 @@ async function Grid({ searchParams }: { searchParams: Promise<{ show?: string }>
   );
 }
 
-export default function Home({ searchParams }: PageProps<"/">) {
+export default function Home() {
   return (
-    <div className="space-y-16 pt-6">
-      <h1 className="sr-only">Stress Studios booking prices</h1>
-      <Suspense fallback={<p className="text-center font-mono text-sm uppercase text-ink/60">Loading…</p>}>
-        <Grid searchParams={searchParams} />
-      </Suspense>
-      <p className="text-center font-mono text-[11px] tracking-widest text-ink/50 uppercase">
-        Booking prices as of 2026
-      </p>
+    <div className="space-y-12">
+      <section className="space-y-5">
+        <h1 className="text-4xl font-semibold tracking-tight text-ink">Book studio time</h1>
+        <p className="max-w-xl text-bark">
+          Pick a session, choose an open time, and lock it in with a deposit. Times shown are
+          the ones when the room and your engineer are both free.
+        </p>
+        <Link
+          href="/book"
+          className="inline-block rounded-md bg-forest px-5 py-2.5 text-sm font-medium text-white hover:bg-forest-deep"
+        >
+          Book a session
+        </Link>
+      </section>
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-medium text-ink">Sessions</h2>
+          <p className="text-xs text-bark">Prices as of 2026</p>
+        </div>
+        <Suspense fallback={<p className="text-bark">Loading sessions…</p>}>
+          <Services />
+        </Suspense>
+      </section>
     </div>
   );
 }

@@ -5,9 +5,9 @@ import { useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 const button =
-  "w-full cursor-pointer rounded-none px-4 py-2.5 font-mono text-xs tracking-widest uppercase disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full cursor-pointer rounded-md px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const input =
-  "w-full rounded-none border border-ink/20 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest";
+  "w-full rounded-md border border-edge bg-field px-3 py-2 text-sm text-ink outline-none focus:border-leaf";
 
 /**
  * Passkeys are the way in. Email is used only to prove a new account's
@@ -71,7 +71,7 @@ export function LoginForm() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-3 border-t border-ink/15 pt-5">
+      <section className="space-y-3 rounded-lg border border-edge p-5">
         <p className="text-sm text-bark">
           Use the passkey saved on this device: Face ID, Touch ID, Windows Hello, your phone or a
           security key. No password to remember.
@@ -85,14 +85,14 @@ export function LoginForm() {
           {busy === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
         </button>
         {passkeyError && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-red-400">
             {passkeyError}
           </p>
         )}
       </section>
 
-      <section className="space-y-3 border-t border-ink/15 pt-5">
-        <h2 className="text-sm text-ink">New here, or on a new device?</h2>
+      <section className="space-y-3 rounded-lg border border-edge p-5">
+        <h2 className="font-medium text-ink">New here, or on a new device?</h2>
         {sent ? (
           <p className="text-sm text-ink/85">
             Check <span className="font-medium text-ink">{email}</span> and open the link on this
@@ -128,14 +128,14 @@ export function LoginForm() {
               />
             </label>
             {emailError && (
-              <p role="alert" className="text-sm text-red-700">
+              <p role="alert" className="text-sm text-red-400">
                 {emailError}
               </p>
             )}
             <button
               type="submit"
               disabled={busy !== null}
-              className={`${button} border border-forest text-forest hover:bg-moss`}
+              className={`${button} border border-leaf text-leaf hover:bg-moss`}
             >
               {busy === "email" ? "Sending…" : "Email me a setup link"}
             </button>
