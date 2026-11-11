@@ -1,9 +1,10 @@
 # Stress Studios booking platform
 
-Online booking for Stress Studios, LLC. Clients pick a session, see only the
-times when every required team member is free, and lock the slot with a
-deposit or full payment. The team gets confirmations, receipts and schedule
-reminders in Lark.
+Online booking for Stress Studios, LLC. Clients pick a service from the price
+list, see only the times when every required team member is free, and lock
+the slot with a deposit or full payment. Work that has no fixed slot (mixing,
+mastering, music videos, reels) is taken as a paid request. The team gets
+confirmations, receipts and schedule reminders in Lark. Sign-in is by passkey.
 
 **Stack:** Next.js 16 (App Router, TypeScript), Tailwind CSS 4, Supabase
 (Auth + Postgres), Google Calendar API, Square Web Payments SDK + Payments
@@ -47,6 +48,34 @@ Three rules hold the design together:
    on `booking_staff` makes overlapping active bookings for one person
    impossible, whatever the application does.
 
+## Services and pricing
+
+The price list lives in the `services` table (`supabase/seed.sql` holds the
+2026 prices). Two columns decide how a service behaves:
+
+| `pricing` | Charged online                                   | Used for                      |
+| --------- | ------------------------------------------------ | ----------------------------- |
+| `hourly`  | rate x hours chosen (`min_hours`..`max_hours`)    | Tracking, podcast, photo shoot |
+| `flat`    | `price_cents`                                    | Mastering, music video        |
+| `quote`   | `fixed_deposit_cents` only; team quotes the rest | Mixing, reels                 |
+
+| `scheduling` | Behaviour                                                        |
+| ------------ | ---------------------------------------------------------------- |
+| `slot`       | Customer picks a time from the consolidated team calendar        |
+| `request`    | No time picked; customer describes the project and pays, and the request shows under "Open requests" on `/admin` and in Lark |
+
+Deposits are `deposit_percent` of the total unless `fixed_deposit_cents` is
+set. `details` holds the bullet points shown under each price. Extras charged
+on the day (overtime, rush mix and master, extra photo edits) are listed for
+customers but not charged online.
+
+## Sign-in
+
+Passkeys (Supabase Auth's WebAuthn support) are the sign-in method. Email is
+used only to prove a new account's address, or to recover an account whose
+passkey was lost: the emailed link lands on `/account/passkey`, where the
+user creates a passkey. There are no passwords.
+
 ## Project layout
 
 ```
@@ -70,8 +99,9 @@ src/app/
   api/webhooks/lark         POST  Lark event subscription ("schedule" command)
   api/google/oauth/*        staff calendar linking
   api/cron/reminders        GET   daily schedule post + hold clean-up
-  book, dashboard, admin, login
-tests/                      availability, time-zone and webhook-signature tests
+  book, dashboard, admin, login, account/passkey
+src/components/foliage.tsx  forest artwork (tree lines, ferns) as inline SVG
+tests/                      availability, pricing, time-zone and webhook tests
 ```
 
 ## Roles
@@ -99,10 +129,13 @@ column-privilege level; role changes go through the admin page.
    cp .env.example .env.local
    ```
 
-2. **Supabase.** Create a project, run
-   `supabase/migrations/20261111000000_init.sql` (SQL editor or
-   `supabase db push`), then edit and run `supabase/seed.sql`. Add
-   `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
+2. **Supabase.** Create a project, run both files in `supabase/migrations/`
+   in order (SQL editor or `supabase db push`), then run `supabase/seed.sql`.
+   Add `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
+   Under Authentication > Passkeys, enable passkey authentication and set the
+   Relying Party ID to the site's bare domain (for example
+   `stressstudios.com`) and the origin to `APP_URL`. Choose the domain before
+   launch: changing the Relying Party ID later invalidates every passkey.
 
 3. **First admin.** Sign in once through `/login`, then in the SQL editor:
 
@@ -166,6 +199,8 @@ and that URL is registered in the Square sandbox (set `APP_URL` to match).
 
 - Cancellation, rescheduling and refunds (bookings can be cancelled in SQL;
   refunds are issued in the Square Dashboard).
-- Collecting the remaining balance online after a deposit.
+- Collecting the remaining balance, a quoted final price, or on-the-day
+  extras online after the deposit.
+- Marking a request as quoted, scheduled or completed (edit the row).
 - Client-facing email confirmations (Square emails its own receipt).
 - An admin UI for services, hours and staff assignments (edit the tables).

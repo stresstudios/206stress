@@ -92,6 +92,19 @@ export function formatRange(start: string | Date, end: string | Date, timeZone: 
   return `${day.format(new Date(start))}, ${short.format(new Date(start))} – ${time.format(new Date(end))}`;
 }
 
+/** A booking's time, or a placeholder for work that is arranged afterwards. */
+export function formatWhen(
+  b: { starts_at: string | null; ends_at: string | null },
+  timeZone: string,
+): string {
+  return b.starts_at && b.ends_at ? formatRange(b.starts_at, b.ends_at, timeZone) : "To be arranged";
+}
+
 export function formatMoney(cents: number, currency = "USD"): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    // "$60", not "$60.00", when there are no cents to show.
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  }).format(cents / 100);
 }

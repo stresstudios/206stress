@@ -15,6 +15,8 @@ export const MAX_ADVANCE_DAYS = 90;
 
 export type UnavailableReason =
   | "service_not_found"
+  | "not_schedulable"
+  | "invalid_hours"
   | "closed"
   | "no_staff_assigned"
   | "staff_calendar_unlinked";
@@ -29,6 +31,7 @@ export interface AvailabilityResult {
 
 /**
  * Consolidated availability for one service on one studio-local date.
+ * `hours` is the session length for hourly services and ignored otherwise.
  *
  * For every staff member the service requires, busy time is gathered from two
  * sources: their own Google Calendar (via Freebusy, with their own OAuth
@@ -44,6 +47,7 @@ export async function getAvailability(
   admin: SupabaseClient,
   serviceId: string,
   date: string,
+  hours?: number,
   now: Date = new Date(),
 ): Promise<AvailabilityResult> {
   const timeZone = publicEnv.studioTimezone;
@@ -65,6 +69,9 @@ export async function getAvailability(
 
   const service = serviceRes.data as Service | null;
   if (!service) return empty("service_not_found");
+  if (service.scheduling !== "slot") return empty("not_schedulable");
+  const durationMinutes = sessionMinutes(service, hours);
+  if (durationMinutes === null) return empty("invalid_hours");
   if (!hoursRes.data) return empty("closed");
 
   let staffIds = (staffRes.data ?? []).map((r) => r.staff_id as string);
@@ -116,7 +123,7 @@ export async function getAvailability(
   const slots = generateSlots({
     windows: [window],
     busy: consolidateBusy([...calendarBusy, internalBusy], padMs),
-    durationMs: service.duration_minutes * 60_000,
+    durationMs: durationMinutes * 60_000,
     stepMs: SLOT_STEP_MINUTES * 60_000,
     notBefore: now.getTime() + MIN_NOTICE_MINUTES * 60_000,
   });
@@ -131,13 +138,22 @@ export async function getAvailability(
   };
 }
 
+/** Session length in minutes, or null if `hours` is outside what the service allows. */
+function sessionMinutes(service: Service, hours: number | undefined): number | null {
+  if (service.pricing !== "hourly") return service.duration_minutes;
+  if (!hours || !Number.isInteger(hours)) return null;
+  if (hours < service.min_hours || hours > service.max_hours) return null;
+  return hours * 60;
+}
+
 /** Re-checks a specific start time against live calendars before holding it. */
 export async function isSlotAvailable(
   admin: SupabaseClient,
   serviceId: string,
   startsAt: Date,
+  hours?: number,
 ): Promise<boolean> {
   const date = dateInTz(startsAt, publicEnv.studioTimezone);
-  const { slots } = await getAvailability(admin, serviceId, date);
+  const { slots } = await getAvailability(admin, serviceId, date, hours);
   return slots.some((s) => Date.parse(s.start) === startsAt.getTime());
 }

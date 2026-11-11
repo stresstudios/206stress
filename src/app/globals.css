@@ -1,11 +1,35 @@
 @import "tailwindcss";
 
+/* Studio palette: white, forest green, brown and black. The two greens are
+   sampled from the logo. */
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-fraunces);
+
+  --color-forest: #1f5225;
+  --color-forest-deep: #12321a;
+  --color-leaf: #0a8318;
+  --color-moss: #e9f0e4;
+  --color-bark: #5a3a22;
+  --color-sand: #e2d8c6;
+  --color-cream: #faf8f2;
+  --color-ink: #14110d;
 }
 
 body {
-  background: #0a0a0a;
-  color: #ededed;
+  background: var(--color-cream);
+  color: var(--color-ink);
+}
+
+@layer base {
+  h1,
+  h2 {
+    font-family: var(--font-display), Georgia, serif;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
 }

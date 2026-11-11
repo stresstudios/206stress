@@ -9,10 +9,12 @@ import { addDays, dateInTz, isIsoDate } from "@/lib/time";
 const Query = z.object({
   serviceId: z.uuid(),
   date: z.string().refine(isIsoDate, "Expected YYYY-MM-DD"),
+  // Session length, for services priced by the hour.
+  hours: z.coerce.number().int().min(1).max(24).optional(),
 });
 
 /**
- * GET /api/availability?serviceId=…&date=YYYY-MM-DD
+ * GET /api/availability?serviceId=…&date=YYYY-MM-DD[&hours=N]
  *
  * Public. Returns only open start/end times: no staff names, no event
  * details, nothing about why a time is unavailable.
@@ -22,7 +24,7 @@ export async function GET(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_query" }, { status: 400 });
   }
-  const { serviceId, date } = parsed.data;
+  const { serviceId, date, hours } = parsed.data;
 
   const today = dateInTz(new Date(), publicEnv.studioTimezone);
   if (date < today || date > addDays(today, MAX_ADVANCE_DAYS)) {
@@ -30,9 +32,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = await getAvailability(createAdminClient(), serviceId, date);
+    const result = await getAvailability(createAdminClient(), serviceId, date, hours);
     if (result.reason === "service_not_found") {
       return NextResponse.json({ error: "service_not_found" }, { status: 404 });
+    }
+    if (result.reason === "not_schedulable" || result.reason === "invalid_hours") {
+      return NextResponse.json({ error: result.reason }, { status: 400 });
     }
     if (result.reason && result.reason !== "closed") {
       // Misconfiguration the customer cannot fix; surface it in server logs.

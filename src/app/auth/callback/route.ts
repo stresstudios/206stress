@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-/** Completes the email magic-link sign-in (PKCE code exchange). */
+/**
+ * Completes an emailed sign-in link (PKCE code exchange). The link is only
+ * used to prove a new account's email, or to recover one, so `next` normally
+ * points at passkey setup.
+ */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");

@@ -5,20 +5,27 @@ import { isSlotAvailable } from "@/lib/availability";
 import { HOLD_MINUTES } from "@/lib/bookings";
 import { CalendarUnavailableError } from "@/lib/google/calendar";
 import { createAdminClient } from "@/lib/supabase/server";
-import { amountRequiredCents, type Booking } from "@/lib/types";
+import { amountRequiredCents, type Booking, type Service } from "@/lib/types";
 
 const Body = z.object({
   serviceId: z.uuid(),
-  startsAt: z.iso.datetime(),
   paymentOption: z.enum(["deposit", "full"]),
-  notes: z.string().trim().max(1000).optional(),
+  /** Required for calendar-booked services. */
+  startsAt: z.iso.datetime().optional(),
+  /** Required for services priced by the hour. */
+  hours: z.number().int().min(1).max(24).optional(),
+  notes: z.string().trim().max(2000).optional(),
 });
+
+/** Request-type services have no slot, so the brief is all the team gets. */
+const MIN_BRIEF_LENGTH = 10;
 
 /**
  * POST /api/bookings
  *
- * Places a short hold on a slot for the signed-in user. The booking stays
- * `pending_payment` until Square confirms payment by webhook.
+ * Starts a booking for the signed-in user: a held calendar slot for session
+ * services, or a project request for work that is arranged afterwards. Either
+ * way it stays `pending_payment` until Square confirms payment by webhook.
  */
 export async function POST(request: NextRequest) {
   const user = await requireRole();
@@ -28,35 +35,54 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   }
-  const { serviceId, startsAt, paymentOption, notes } = parsed.data;
+  const { serviceId, startsAt, hours, paymentOption, notes } = parsed.data;
   const admin = createAdminClient();
 
-  // Re-check against live calendars: the slot list the browser saw may be
-  // minutes old.
-  try {
-    if (!(await isSlotAvailable(admin, serviceId, new Date(startsAt)))) {
-      return NextResponse.json({ error: "slot_unavailable" }, { status: 409 });
+  const { data: serviceRow } = await admin
+    .from("services")
+    .select("*")
+    .eq("id", serviceId)
+    .eq("is_active", true)
+    .maybeSingle();
+  const service = serviceRow as Service | null;
+  if (!service) return NextResponse.json({ error: "service_not_found" }, { status: 404 });
+
+  if (service.scheduling === "slot") {
+    if (!startsAt) return NextResponse.json({ error: "start_time_required" }, { status: 400 });
+    // Re-check against live calendars: the slot list the browser saw may be
+    // minutes old. This also rejects an out-of-range number of hours.
+    try {
+      if (!(await isSlotAvailable(admin, serviceId, new Date(startsAt), hours))) {
+        return NextResponse.json({ error: "slot_unavailable" }, { status: 409 });
+      }
+    } catch (err) {
+      if (err instanceof CalendarUnavailableError) {
+        return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 });
+      }
+      throw err;
     }
-  } catch (err) {
-    if (err instanceof CalendarUnavailableError) {
-      return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 });
-    }
-    throw err;
+  } else if ((notes?.length ?? 0) < MIN_BRIEF_LENGTH) {
+    return NextResponse.json({ error: "details_required" }, { status: 400 });
   }
 
-  // The insert is atomic and guarded by an exclusion constraint, so two
-  // customers racing for the same slot cannot both win.
+  // Prices are computed in the database from the service row. For slots the
+  // insert is guarded by an exclusion constraint, so two customers racing for
+  // the same time cannot both win.
   const { data, error } = await admin.rpc("create_booking_hold", {
     p_customer: user.id,
     p_service: serviceId,
-    p_starts_at: startsAt,
     p_option: paymentOption,
+    p_starts_at: service.scheduling === "slot" ? startsAt : null,
+    p_hours: service.pricing === "hourly" ? (hours ?? null) : null,
     p_notes: notes || null,
     p_hold_minutes: HOLD_MINUTES,
   });
   if (error) {
     if (error.code === "23P01") {
       return NextResponse.json({ error: "slot_unavailable" }, { status: 409 });
+    }
+    if (error.message === "invalid_hours") {
+      return NextResponse.json({ error: "invalid_hours" }, { status: 400 });
     }
     console.error("[bookings] create_booking_hold failed", error);
     return NextResponse.json({ error: "internal_error" }, { status: 500 });
@@ -71,6 +97,7 @@ export async function POST(request: NextRequest) {
       endsAt: booking.ends_at,
       totalCents: booking.total_cents,
       amountDueCents: amountRequiredCents(booking),
+      quoteRequired: booking.quote_required,
       currency: booking.currency,
       holdExpiresAt: booking.hold_expires_at,
     },

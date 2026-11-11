@@ -110,6 +110,8 @@ export async function runPaymentSideEffects(
 
 async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
   const { booking } = detail;
+  const { starts_at: startsAt, ends_at: endsAt } = booking;
+  if (!startsAt || !endsAt) return; // request-type booking: nothing to put on a calendar
   const { data: staff } = await admin
     .from("booking_staff")
     .select("staff_id")
@@ -137,8 +139,8 @@ async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail)
         ]
           .filter(Boolean)
           .join("\n"),
-        startsAt: booking.starts_at,
-        endsAt: booking.ends_at,
+        startsAt,
+        endsAt,
       });
       await admin
         .from("booking_staff")

@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { hourOptions, priceFor, priceLabel } from "@/lib/pricing";
 import { formatMoney, formatRange } from "@/lib/time";
 import type { PaymentOption, Service } from "@/lib/types";
 
@@ -22,10 +24,11 @@ interface Slot {
 }
 interface Hold {
   id: string;
-  startsAt: string;
-  endsAt: string;
+  startsAt: string | null;
+  endsAt: string | null;
   totalCents: number;
   amountDueCents: number;
+  quoteRequired: boolean;
   currency: string;
 }
 interface Props {
@@ -55,13 +58,22 @@ function loadSquare(environment: Props["square"]["environment"]): Promise<void> 
   return squareScript;
 }
 
-const depositOf = (s: Service) => Math.ceil((s.price_cents * s.deposit_percent) / 100);
+/** Request-type services need a brief; this matches the server's minimum. */
+const MIN_BRIEF_LENGTH = 10;
 
 const button =
-  "cursor-pointer rounded-md bg-white px-5 py-2.5 text-sm font-medium text-black hover:bg-neutral-200 disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded-md bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-forest-deep disabled:cursor-not-allowed disabled:opacity-50";
+const field =
+  "rounded-md border border-sand bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest";
+const panel = "rounded-xl border border-sand bg-white p-5";
 
 export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, square }: Props) {
-  const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
+  const requested = useSearchParams().get("service");
+  const [serviceId, setServiceId] = useState(
+    services.find((s) => s.id === requested)?.id ?? services[0]?.id ?? "",
+  );
+  const service = services.find((s) => s.id === serviceId);
+  const [hours, setHours] = useState(service?.min_hours ?? 1);
   const [date, setDate] = useState(minDate);
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [slotsError, setSlotsError] = useState<string | null>(null);
@@ -74,14 +86,18 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const service = services.find((s) => s.id === serviceId);
+  const isSlot = service?.scheduling === "slot";
+  const isHourly = service?.pricing === "hourly";
+  const price = service ? priceFor(service, hours) : null;
   const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
 
-  // Load consolidated availability whenever the service or day changes.
+  // Load consolidated availability whenever the service, length or day changes.
   useEffect(() => {
-    if (!serviceId || !date) return;
+    if (!serviceId || !isSlot || !date) return;
     const ctrl = new AbortController();
-    fetch(`/api/availability?serviceId=${serviceId}&date=${date}`, { signal: ctrl.signal })
+    const query = new URLSearchParams({ serviceId, date });
+    if (isHourly) query.set("hours", String(hours));
+    fetch(`/api/availability?${query}`, { signal: ctrl.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as { slots: Slot[] };
@@ -98,8 +114,9 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
         );
       });
     return () => ctrl.abort();
-  }, [serviceId, date, reloadKey]);
+  }, [serviceId, isSlot, isHourly, hours, date, reloadKey]);
 
+  /** Any change to what is being booked invalidates the loaded times. */
   function pick(change: () => void) {
     change();
     setSlots(null);
@@ -107,15 +124,31 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
     setError(null);
   }
 
+  function chooseService(id: string) {
+    const next = services.find((s) => s.id === id);
+    pick(() => {
+      setServiceId(id);
+      setHours(next?.min_hours ?? 1);
+      setOption("deposit");
+    });
+  }
+
   async function reserve() {
-    if (!slot || !service) return;
+    if (!service || !price) return;
+    if (isSlot && !slot) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ serviceId, startsAt: slot.start, paymentOption: option, notes }),
+        body: JSON.stringify({
+          serviceId,
+          paymentOption: price.canPayDeposit ? option : "full",
+          startsAt: isSlot ? slot?.start : undefined,
+          hours: isHourly ? hours : undefined,
+          notes,
+        }),
       });
       if (res.status === 409) {
         setError("That time was just taken. Please pick another.");
@@ -126,7 +159,7 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
       setHold((await res.json()) as Hold);
       setPhase("pay");
     } catch {
-      setError("Could not reserve that time. Please try again.");
+      setError("Could not start your booking. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -180,7 +213,7 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
         return;
       }
       if (res.status === 409) {
-        setError("Your hold on this time ran out. Please start again.");
+        setError("Your hold ran out. Please start again.");
         return;
       }
       if (!res.ok) {
@@ -214,38 +247,45 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
   }, [phase, hold]);
 
   if (!services.length) {
-    return <p className="text-neutral-400">Online booking is not open yet. Please check back soon.</p>;
+    return <p className="text-bark">Online booking is not open yet. Please check back soon.</p>;
   }
 
-  if (hold && (phase === "confirmed" || phase === "delayed" || phase === "confirming")) {
+  const when = hold?.startsAt && hold.endsAt ? formatRange(hold.startsAt, hold.endsAt, timeZone) : null;
+
+  if (hold && phase !== "choose" && phase !== "pay") {
     return (
-      <div className="space-y-4 rounded-lg border border-neutral-800 p-6" aria-live="polite">
-        <h2 className="text-xl font-medium text-white">
-          {phase === "confirmed"
-            ? "You're booked"
-            : phase === "confirming"
-              ? "Confirming your payment…"
-              : "Payment received, confirmation pending"}
+      <div className={`${panel} space-y-4`} aria-live="polite">
+        <h2 className="text-2xl font-semibold text-ink">
+          {phase === "confirming"
+            ? "Confirming your payment…"
+            : phase === "delayed"
+              ? "Payment received, confirmation pending"
+              : when
+                ? "You're booked"
+                : "Request received"}
         </h2>
-        <p className="text-neutral-300">
-          {service?.name} · {formatRange(hold.startsAt, hold.endsAt, timeZone)}
+        <p className="text-ink/85">
+          {service?.name}
+          {when && ` · ${when}`}
         </p>
         {phase === "confirmed" && (
-          <p className="text-sm text-neutral-400">
-            Paid {formatMoney(hold.amountDueCents, hold.currency)}
-            {hold.amountDueCents < hold.totalCents &&
-              `. The remaining ${formatMoney(hold.totalCents - hold.amountDueCents, hold.currency)} is due at your session`}
-            .
+          <p className="text-sm text-bark">
+            Paid {formatMoney(hold.amountDueCents, hold.currency)}.{" "}
+            {hold.quoteRequired
+              ? "That's your deposit. We'll be in touch with a quote for the final price before any work starts."
+              : hold.amountDueCents < hold.totalCents
+                ? `The remaining ${formatMoney(hold.totalCents - hold.amountDueCents, hold.currency)} is due at your session.`
+                : !when && "We'll be in touch to arrange the details."}
           </p>
         )}
         {phase === "delayed" && (
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-bark">
             Your payment went through but confirmation is taking longer than usual. You do not
             need to pay again. Check My bookings in a few minutes.
           </p>
         )}
         {phase !== "confirming" && (
-          <Link href="/dashboard" className="inline-block text-sm text-white underline">
+          <Link href="/dashboard" className="inline-block text-sm text-forest underline">
             View my bookings
           </Link>
         )}
@@ -256,19 +296,25 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
   if (hold && phase === "pay") {
     return (
       <div className="max-w-md space-y-5">
-        <div className="rounded-lg border border-neutral-800 p-5 text-sm">
-          <p className="font-medium text-white">{service?.name}</p>
-          <p className="mt-1 text-neutral-300">{formatRange(hold.startsAt, hold.endsAt, timeZone)}</p>
-          <p className="mt-3 text-neutral-400">
+        <div className={`${panel} text-sm`}>
+          <p className="font-semibold text-ink">{service?.name}</p>
+          {when && <p className="mt-1 text-ink/85">{when}</p>}
+          <p className="mt-3 text-bark">
             Due now:{" "}
-            <span className="text-white">{formatMoney(hold.amountDueCents, hold.currency)}</span>
-            {hold.amountDueCents < hold.totalCents &&
-              ` (deposit on ${formatMoney(hold.totalCents, hold.currency)})`}
+            <span className="font-semibold text-ink">{formatMoney(hold.amountDueCents, hold.currency)}</span>
+            {hold.quoteRequired
+              ? " deposit (final price by quote)"
+              : hold.amountDueCents < hold.totalCents &&
+                ` (deposit on ${formatMoney(hold.totalCents, hold.currency)})`}
           </p>
-          <p className="mt-1 text-xs text-neutral-500">This time is held for you for 15 minutes.</p>
+          {when && <p className="mt-1 text-xs text-bark">This time is held for you for 15 minutes.</p>}
         </div>
         <div ref={cardEl} className="min-h-[90px]" />
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-red-700">
+            {error}
+          </p>
+        )}
         <button type="button" onClick={pay} disabled={busy || !cardReady} className={button}>
           {busy ? "Processing…" : `Pay ${formatMoney(hold.amountDueCents, hold.currency)}`}
         </button>
@@ -276,120 +322,196 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
     );
   }
 
-  const field =
-    "rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white outline-none focus:border-neutral-400";
+  const briefTooShort = !isSlot && notes.trim().length < MIN_BRIEF_LENGTH;
+  const ready = isSlot ? !!slot : true;
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap gap-4">
-        <label className="space-y-1 text-sm text-neutral-300">
-          <span className="block">Session</span>
-          <select
-            value={serviceId}
-            onChange={(e) => pick(() => setServiceId(e.target.value))}
-            className={field}
-          >
-            {services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({formatMoney(s.price_cents)})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1 text-sm text-neutral-300">
-          <span className="block">Date</span>
-          <input
-            type="date"
-            value={date}
-            min={minDate}
-            max={maxDate}
-            onChange={(e) => e.target.value && pick(() => setDate(e.target.value))}
-            className={`${field} [color-scheme:dark]`}
-          />
-        </label>
-      </div>
-
-      <section className="space-y-3">
-        <h2 className="text-sm text-neutral-300">
-          Open times <span className="text-neutral-500">({timeZone.replace(/_/g, " ")})</span>
-        </h2>
-        {slots === null ? (
-          <p className="text-sm text-neutral-500">Checking calendars…</p>
-        ) : slotsError ? (
-          <p className="text-sm text-red-400">{slotsError}</p>
-        ) : slots.length === 0 ? (
-          <p className="text-sm text-neutral-500">Nothing open on this day. Try another date.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {slots.map((s) => (
-              <button
-                key={s.start}
-                type="button"
-                aria-pressed={slot?.start === s.start}
-                onClick={() => setSlot(s)}
-                className={`cursor-pointer rounded-md border px-3 py-2 text-sm ${
-                  slot?.start === s.start
-                    ? "border-white bg-white text-black"
-                    : "border-neutral-700 text-neutral-200 hover:border-neutral-400"
+      <fieldset>
+        <legend className="mb-3 text-sm font-medium text-ink">What are you booking?</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {services.map((s) => {
+            const label = priceLabel(s);
+            const selected = s.id === serviceId;
+            return (
+              <label
+                key={s.id}
+                className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg border px-4 py-3 text-sm has-focus-visible:outline-2 has-focus-visible:outline-leaf ${
+                  selected ? "border-forest bg-moss" : "border-sand bg-white hover:border-forest"
                 }`}
               >
-                {timeFmt.format(new Date(s.start))}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+                <span className="flex items-baseline gap-2">
+                  <input
+                    type="radio"
+                    name="service"
+                    className="sr-only"
+                    checked={selected}
+                    onChange={() => chooseService(s.id)}
+                  />
+                  <span className="font-medium text-ink">{s.name}</span>
+                </span>
+                <span className="text-right text-forest">
+                  {label.price}
+                  {label.note && <span className="block text-xs text-bark">{label.note}</span>}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
 
-      {slot && service && (
-        <section className="max-w-md space-y-4 rounded-lg border border-neutral-800 p-5">
-          <p className="text-sm text-white">{formatRange(slot.start, slot.end, timeZone)}</p>
-          <fieldset className="space-y-2 text-sm text-neutral-300">
-            <legend className="mb-1 text-neutral-400">Payment</legend>
-            {service.deposit_percent < 100 && (
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="option"
-                  checked={option === "deposit"}
-                  onChange={() => setOption("deposit")}
-                />
-                Pay {service.deposit_percent}% deposit now ({formatMoney(depositOf(service))})
+      {isSlot && (
+        <>
+          <div className="flex flex-wrap gap-4">
+            {isHourly && service && (
+              <label className="space-y-1 text-sm text-ink/85">
+                <span className="block">Length</span>
+                <select
+                  value={hours}
+                  onChange={(e) => pick(() => setHours(Number(e.target.value)))}
+                  className={field}
+                >
+                  {hourOptions(service).map((h) => (
+                    <option key={h} value={h}>
+                      {h} hours ({formatMoney(service.price_cents * h)})
+                    </option>
+                  ))}
+                </select>
               </label>
             )}
-            <label className="flex items-center gap-2">
+            <label className="space-y-1 text-sm text-ink/85">
+              <span className="block">Date</span>
               <input
-                type="radio"
-                name="option"
-                checked={option === "full" || service.deposit_percent >= 100}
-                onChange={() => setOption("full")}
+                type="date"
+                value={date}
+                min={minDate}
+                max={maxDate}
+                onChange={(e) => e.target.value && pick(() => setDate(e.target.value))}
+                className={field}
               />
-              Pay in full now ({formatMoney(service.price_cents)})
             </label>
+          </div>
+
+          <section className="space-y-3">
+            <h2 className="font-sans text-sm font-medium text-ink">
+              Open start times <span className="font-normal text-bark">({timeZone.replace(/_/g, " ")})</span>
+            </h2>
+            {slots === null ? (
+              <p className="text-sm text-bark">Checking the team&apos;s calendars…</p>
+            ) : slotsError ? (
+              <p role="alert" className="text-sm text-red-700">
+                {slotsError}
+              </p>
+            ) : slots.length === 0 ? (
+              <p className="text-sm text-bark">Nothing open on this day. Try another date or a shorter session.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {slots.map((s) => (
+                  <button
+                    key={s.start}
+                    type="button"
+                    aria-pressed={slot?.start === s.start}
+                    onClick={() => setSlot(s)}
+                    className={`cursor-pointer rounded-md border px-3 py-2 text-sm ${
+                      slot?.start === s.start
+                        ? "border-forest bg-forest text-white"
+                        : "border-sand bg-white text-ink hover:border-forest"
+                    }`}
+                  >
+                    {timeFmt.format(new Date(s.start))}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {service && price && ready && (
+        <section className={`${panel} max-w-md space-y-4`}>
+          {slot ? (
+            <p className="text-sm font-medium text-ink">{formatRange(slot.start, slot.end, timeZone)}</p>
+          ) : (
+            <p className="text-sm text-bark">
+              No time to pick for this one. Tell us about the project
+              {price.quoteRequired ? ", pay the deposit, and we'll send your quote." : " and we'll arrange the rest with you."}
+            </p>
+          )}
+
+          <fieldset className="space-y-2 text-sm text-ink/85">
+            <legend className="mb-1 text-bark">Payment</legend>
+            {price.quoteRequired ? (
+              <p>
+                {formatMoney(price.depositCents)} deposit now. The final price depends on your
+                project and is quoted before work starts.
+              </p>
+            ) : price.canPayDeposit ? (
+              <>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="option"
+                    className="accent-forest"
+                    checked={option === "deposit"}
+                    onChange={() => setOption("deposit")}
+                  />
+                  Pay {service.deposit_percent}% deposit now ({formatMoney(price.depositCents)})
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="option"
+                    className="accent-forest"
+                    checked={option === "full"}
+                    onChange={() => setOption("full")}
+                  />
+                  Pay in full now ({formatMoney(price.totalCents)})
+                </label>
+              </>
+            ) : (
+              <p>{formatMoney(price.totalCents)}, paid in full now.</p>
+            )}
           </fieldset>
-          <label className="block space-y-1 text-sm text-neutral-300">
-            <span>
-              Notes for the engineer <span className="text-neutral-500">(optional)</span>
+
+          <label className="block space-y-1 text-sm text-ink/85">
+            <span className="block">
+              {isSlot ? "Notes for the team" : "About your project"}{" "}
+              {isSlot && <span className="text-bark">(optional)</span>}
             </span>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              maxLength={1000}
-              rows={3}
+              maxLength={2000}
+              rows={isSlot ? 3 : 5}
+              required={!isSlot}
+              placeholder={
+                isSlot ? undefined : "Number of songs or clips, lengths, deadlines, links to references…"
+              }
               className={`${field} w-full`}
             />
           </label>
-          {error && <p className="text-sm text-red-400">{error}</p>}
+
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          )}
           {signedIn ? (
-            <button type="button" onClick={reserve} disabled={busy} className={button}>
-              {busy ? "Reserving…" : "Continue to payment"}
+            <button type="button" onClick={reserve} disabled={busy || briefTooShort} className={button}>
+              {busy ? "One moment…" : "Continue to payment"}
             </button>
           ) : (
-            <Link href="/login?next=/book" className={`${button} inline-block`}>
-              Sign in to book
+            <Link href={`/login?next=${encodeURIComponent(`/book?service=${serviceId}`)}`} className={`${button} inline-block`}>
+              Sign in to continue
             </Link>
           )}
         </section>
       )}
-      {!slot && error && <p className="text-sm text-red-400">{error}</p>}
+      {!ready && error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

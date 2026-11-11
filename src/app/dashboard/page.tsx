@@ -1,10 +1,11 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
-import { formatMoney, formatRange } from "@/lib/time";
+import { formatMoney, formatWhen } from "@/lib/time";
 import type { Booking, Service } from "@/lib/types";
 
 const CALENDAR_MESSAGES: Record<string, string> = {
@@ -25,23 +26,23 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
     .maybeSingle();
 
   return (
-    <section className="space-y-3 rounded-lg border border-neutral-800 p-5">
-      <h2 className="font-medium text-white">Google Calendar</h2>
+    <section className="space-y-3 rounded-xl border border-sand bg-white p-5">
+      <h2 className="font-medium text-ink">Google Calendar</h2>
       {conn?.is_active ? (
         <>
-          <p className="text-sm text-neutral-300">
-            Linked to <span className="text-white">{conn.google_email}</span>. Clients cannot be
+          <p className="text-sm text-ink/85">
+            Linked to <span className="text-ink">{conn.google_email}</span>. Clients cannot be
             booked over anything on this calendar; they never see what your events are.
           </p>
           <form action="/api/google/disconnect" method="post">
-            <button type="submit" className="cursor-pointer text-sm text-neutral-400 underline hover:text-white">
+            <button type="submit" className="cursor-pointer text-sm text-bark underline hover:text-forest">
               Disconnect
             </button>
           </form>
         </>
       ) : (
         <>
-          <p className="text-sm text-neutral-300">
+          <p className="text-sm text-ink/85">
             {conn
               ? "Your calendar link has stopped working and needs to be renewed."
               : "Not linked yet."}{" "}
@@ -49,7 +50,7 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
           </p>
           <a
             href="/api/google/oauth/start"
-            className="inline-block rounded-md bg-white px-4 py-2 text-sm font-medium text-black hover:bg-neutral-200"
+            className="inline-block rounded-md bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep"
           >
             Link Google Calendar
           </a>
@@ -81,22 +82,22 @@ async function StaffSessions({ user }: { user: SessionUser }) {
 
   return (
     <section className="space-y-3">
-      <h2 className="font-medium text-white">Your upcoming sessions</h2>
+      <h2 className="font-medium text-ink">Your upcoming sessions</h2>
       {sessions.length === 0 ? (
-        <p className="text-sm text-neutral-500">Nothing booked.</p>
+        <p className="text-sm text-bark">Nothing booked.</p>
       ) : (
-        <ul className="divide-y divide-neutral-800 rounded-lg border border-neutral-800">
+        <ul className="divide-y divide-sand rounded-xl border border-sand bg-white">
           {sessions.map((s) => (
             <li key={s.booking.id} className="p-4 text-sm">
-              <p className="text-white">
-                {formatRange(s.booking.starts_at, s.booking.ends_at, publicEnv.studioTimezone)}
+              <p className="text-ink">
+                {formatWhen(s.booking, publicEnv.studioTimezone)}
               </p>
-              <p className="text-neutral-400">
+              <p className="text-bark">
                 {s.serviceName} with {s.customerName}
                 {s.booking.total_cents > s.booking.amount_paid_cents &&
                   ` · balance due ${formatMoney(s.booking.total_cents - s.booking.amount_paid_cents, s.booking.currency)}`}
               </p>
-              {s.booking.notes && <p className="mt-1 text-neutral-500">{s.booking.notes}</p>}
+              {s.booking.notes && <p className="mt-1 text-bark">{s.booking.notes}</p>}
             </li>
           ))}
         </ul>
@@ -117,7 +118,7 @@ async function CustomerBookings() {
   // User-scoped client: row level security limits this to their own rows.
   const supabase = await createClient();
   const [{ data: bookings }, { data: services }] = await Promise.all([
-    supabase.from("bookings").select("*").order("starts_at", { ascending: false }).limit(50),
+    supabase.from("bookings").select("*").order("created_at", { ascending: false }).limit(50),
     supabase.from("services").select("id, name"),
   ]);
   const names = new Map(((services ?? []) as Pick<Service, "id" | "name">[]).map((s) => [s.id, s.name]));
@@ -125,21 +126,24 @@ async function CustomerBookings() {
 
   return (
     <section className="space-y-3">
-      <h2 className="font-medium text-white">Your bookings</h2>
+      <h2 className="font-medium text-ink">Your bookings</h2>
       {rows.length === 0 ? (
-        <p className="text-sm text-neutral-500">No bookings yet.</p>
+        <p className="text-sm text-bark">No bookings yet.</p>
       ) : (
-        <ul className="divide-y divide-neutral-800 rounded-lg border border-neutral-800">
+        <ul className="divide-y divide-sand rounded-xl border border-sand bg-white">
           {rows.map((b) => (
             <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm">
               <div>
-                <p className="text-white">{formatRange(b.starts_at, b.ends_at, publicEnv.studioTimezone)}</p>
-                <p className="text-neutral-400">
-                  {names.get(b.service_id) ?? "Session"} · paid {formatMoney(b.amount_paid_cents, b.currency)} of{" "}
-                  {formatMoney(b.total_cents, b.currency)}
+                <p className="text-ink">{formatWhen(b, publicEnv.studioTimezone)}</p>
+                <p className="text-bark">
+                  {names.get(b.service_id) ?? "Session"}
+                  {b.hours ? ` (${b.hours} hr)` : ""} ·{" "}
+                  {b.quote_required
+                    ? `${formatMoney(b.amount_paid_cents, b.currency)} deposit paid, final price by quote`
+                    : `paid ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`}
                 </p>
               </div>
-              <span className="text-neutral-300">{STATUS_LABEL[b.status]}</span>
+              <span className="text-ink/85">{STATUS_LABEL[b.status]}</span>
             </li>
           ))}
         </ul>
@@ -156,7 +160,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
   return (
     <div className="space-y-8">
       {notice && (
-        <p role="status" className="rounded-md border border-neutral-700 px-4 py-3 text-sm text-neutral-200">
+        <p role="status" className="rounded-md border border-sand px-4 py-3 text-sm text-ink/85">
           {notice}
         </p>
       )}
@@ -167,6 +171,11 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
         </>
       )}
       <CustomerBookings />
+      <p className="text-sm text-bark">
+        <Link href="/account/passkey" className="underline hover:text-forest">
+          Manage your passkeys
+        </Link>
+      </p>
     </div>
   );
 }
@@ -174,8 +183,8 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
 export default function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-semibold text-white">Dashboard</h1>
-      <Suspense fallback={<p className="text-neutral-500">Loading…</p>}>
+      <h1 className="text-3xl font-semibold text-ink">Dashboard</h1>
+      <Suspense fallback={<p className="text-bark">Loading…</p>}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
     </div>

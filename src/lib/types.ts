@@ -12,13 +12,25 @@ export interface Profile {
   is_active: boolean;
 }
 
+export type ServicePricing = "hourly" | "flat" | "quote";
+export type ServiceScheduling = "slot" | "request";
+
 export interface Service {
   id: string;
   name: string;
   description: string | null;
-  duration_minutes: number;
+  /** hourly: rate per hour. flat: whole price. quote: unused. */
+  pricing: ServicePricing;
+  /** slot: booked on the team calendar. request: arranged after payment. */
+  scheduling: ServiceScheduling;
   price_cents: number;
+  min_hours: number;
+  max_hours: number;
+  /** Session length for flat-priced slot services. */
+  duration_minutes: number;
   deposit_percent: number;
+  fixed_deposit_cents: number | null;
+  details: string[];
   buffer_minutes: number;
   is_active: boolean;
   sort_order: number;
@@ -28,8 +40,12 @@ export interface Booking {
   id: string;
   customer_id: string;
   service_id: string;
-  starts_at: string;
-  ends_at: string;
+  /** Null for request-type services, which have no calendar slot. */
+  starts_at: string | null;
+  ends_at: string | null;
+  hours: number | null;
+  /** True when only a deposit is known and the final price is to be quoted. */
+  quote_required: boolean;
   status: BookingStatus;
   payment_option: PaymentOption;
   total_cents: number;

@@ -1,6 +1,6 @@
 import "server-only";
 import { publicEnv, serverEnv } from "../env";
-import { formatMoney, formatRange } from "../time";
+import { formatMoney, formatWhen } from "../time";
 import type { Booking, Payment } from "../types";
 import { larkApi, larkAppConfigured, postCard, type LarkCard } from "./client";
 
@@ -35,31 +35,54 @@ function card(template: string, title: string, lines: string[], link?: string): 
 function sessionLines(d: BookingDetail): string[] {
   const { booking: b } = d;
   return [
-    `**Service:** ${d.serviceName}`,
-    `**When:** ${formatRange(b.starts_at, b.ends_at, publicEnv.studioTimezone)}`,
+    `**Service:** ${d.serviceName}${b.hours ? ` (${b.hours} hr)` : ""}`,
+    `**When:** ${formatWhen(b, publicEnv.studioTimezone)}`,
     `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
     ...(d.customerPhone ? [`**Phone:** ${d.customerPhone}`] : []),
     `**Team:** ${d.staffNames.join(", ") || "unassigned"}`,
   ];
 }
 
+/** "Paid $90 of $180 (balance due $90)", or the deposit-only wording for quotes. */
+function paidLine(b: BookingDetail["booking"]): string {
+  if (b.quote_required) {
+    return `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} deposit. **Final price still to be quoted.**`;
+  }
+  const balance = Math.max(b.total_cents - b.amount_paid_cents, 0);
+  return (
+    `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}` +
+    (balance ? ` (balance due ${formatMoney(balance, b.currency)})` : " (paid in full)")
+  );
+}
+
 export function notifyBookingConfirmed(d: BookingDetail) {
   const { booking: b } = d;
-  const balance = Math.max(b.total_cents - b.amount_paid_cents, 0);
+  // Requests have no slot: someone on the team has to pick them up.
+  const isRequest = !b.starts_at;
   return postCard(
     "bookings",
-    card("green", "Booking confirmed", [
-      ...sessionLines(d),
-      `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}` +
-        (balance ? ` (balance due ${formatMoney(balance, b.currency)})` : " (paid in full)"),
-      ...(b.notes ? [`**Notes:** ${b.notes}`] : []),
-    ]),
+    card(
+      isRequest ? "orange" : "green",
+      isRequest
+        ? b.quote_required
+          ? "New request: quote needed"
+          : "New request: needs scheduling"
+        : "Booking confirmed",
+      [
+        ...sessionLines(d),
+        paidLine(b),
+        ...(b.notes ? [`**${isRequest ? "Project details" : "Notes"}:** ${b.notes}`] : []),
+      ],
+    ),
   );
 }
 
 export function notifyPaymentReceipt(d: BookingDetail, payment: Pick<Payment, "amount_cents" | "currency" | "receipt_url" | "square_payment_id">) {
   const { booking: b } = d;
-  const kind = b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents ? "Deposit" : "Payment";
+  const kind =
+    b.quote_required || (b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents)
+      ? "Deposit"
+      : "Payment";
   return postCard(
     "finance",
     card(
@@ -68,8 +91,8 @@ export function notifyPaymentReceipt(d: BookingDetail, payment: Pick<Payment, "a
       [
         `**Client:** ${d.customerName}`,
         `**Service:** ${d.serviceName}`,
-        `**Session:** ${formatRange(b.starts_at, b.ends_at, publicEnv.studioTimezone)}`,
-        `**Total paid:** ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`,
+        `**Session:** ${formatWhen(b, publicEnv.studioTimezone)}`,
+        paidLine(b),
         `**Square payment:** ${payment.square_payment_id}`,
       ],
       payment.receipt_url ?? undefined,
@@ -95,7 +118,7 @@ export function scheduleCard(title: string, sessions: BookingDetail[]): LarkCard
     ? sessions.map((d) => {
         const balance = Math.max(d.booking.total_cents - d.booking.amount_paid_cents, 0);
         return (
-          `**${formatRange(d.booking.starts_at, d.booking.ends_at, publicEnv.studioTimezone)}**\n` +
+          `**${formatWhen(d.booking, publicEnv.studioTimezone)}**\n` +
           `${d.serviceName} with ${d.customerName}\n` +
           `Team: ${d.staffNames.join(", ") || "unassigned"}` +
           (balance ? `\nBalance due on the day: ${formatMoney(balance, d.booking.currency)}` : "")
@@ -128,9 +151,11 @@ export async function syncBookingToBase(d: BookingDetail): Promise<string | null
     Email: d.customerEmail ?? "",
     Service: d.serviceName,
     Team: d.staffNames.join(", "),
-    Start: Date.parse(b.starts_at),
-    End: Date.parse(b.ends_at),
-    Status: b.status,
+    // Requests have no slot yet; leave the date cells empty.
+    ...(b.starts_at && b.ends_at
+      ? { Start: Date.parse(b.starts_at), End: Date.parse(b.ends_at) }
+      : {}),
+    Status: b.quote_required ? `${b.status} (quote needed)` : b.status,
     Total: b.total_cents / 100,
     Paid: b.amount_paid_cents / 100,
     Balance: Math.max(b.total_cents - b.amount_paid_cents, 0) / 100,
