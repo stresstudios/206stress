@@ -46,7 +46,7 @@ async function Admin() {
         {bookings.length === 0 ? (
           <p className="text-sm text-bark">Nothing upcoming.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-sand bg-white">
+          <div className="overflow-x-auto border-y border-ink/15">
             <table className="w-full text-left text-sm">
               <thead className="text-bark">
                 <tr>
@@ -86,7 +86,7 @@ async function Admin() {
         {requests.length === 0 ? (
           <p className="text-sm text-bark">No paid requests waiting.</p>
         ) : (
-          <ul className="divide-y divide-sand rounded-xl border border-sand bg-white">
+          <ul className="divide-y divide-ink/10 border-y border-ink/15">
             {requests.map((r) => (
               <li key={r.booking.id} className="space-y-1 p-4 text-sm">
                 <p className="text-ink">
@@ -107,7 +107,7 @@ async function Admin() {
 
       <section className="space-y-3">
         <h2 className="font-medium text-ink">People and roles</h2>
-        <ul className="divide-y divide-sand rounded-xl border border-sand bg-white">
+        <ul className="divide-y divide-ink/10 border-y border-ink/15">
           {profiles.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
               <div>
@@ -125,7 +125,7 @@ async function Admin() {
                   defaultValue={p.role}
                   aria-label={`Role for ${p.full_name || p.email}`}
                   disabled={p.id === user.id}
-                  className="rounded-md border border-sand bg-white px-2 py-1 text-ink"
+                  className="rounded-none border border-ink/20 bg-white px-2 py-1 text-ink"
                 >
                   <option value="customer">Customer</option>
                   <option value="employee">Employee</option>
@@ -134,7 +134,7 @@ async function Admin() {
                 <button
                   type="submit"
                   disabled={p.id === user.id}
-                  className="cursor-pointer rounded-md border border-sand px-3 py-1 text-ink/85 hover:border-forest disabled:cursor-not-allowed disabled:opacity-40"
+                  className="cursor-pointer rounded-none border border-ink/20 px-3 py-1 text-ink/85 hover:border-forest disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Save
                 </button>
@@ -150,7 +150,7 @@ async function Admin() {
 export default function AdminPage() {
   return (
     <div className="space-y-8">
-      <h1 className="text-3xl font-semibold text-ink">Admin</h1>
+      <h1 className="text-xl text-ink">Admin</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
         <Admin />
       </Suspense>

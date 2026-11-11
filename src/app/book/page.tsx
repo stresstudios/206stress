@@ -33,7 +33,7 @@ async function Booking() {
 export default function BookPage() {
   return (
     <div className="space-y-8">
-      <h1 className="text-3xl font-semibold text-ink">Book a session</h1>
+      <h1 className="text-xl text-ink">Book a session</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
         <Booking />
       </Suspense>

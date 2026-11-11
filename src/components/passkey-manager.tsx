@@ -81,7 +81,7 @@ export function PasskeyManager() {
 
   return (
     <div className="space-y-5">
-      <div className="space-y-3 rounded-xl border border-sand bg-white p-5">
+      <div className="space-y-3 border-t border-ink/15 pt-5">
         <p className="text-sm text-bark">
           {hasPasskey
             ? "You sign in with a passkey. Add one for each device you use."
@@ -117,7 +117,7 @@ export function PasskeyManager() {
           type="button"
           onClick={create}
           disabled={busy}
-          className={`w-full cursor-pointer rounded-md px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`w-full cursor-pointer rounded-none px-4 py-2.5 font-mono text-xs tracking-widest uppercase disabled:cursor-not-allowed disabled:opacity-50 ${
             hasPasskey
               ? "border border-forest text-forest hover:bg-moss"
               : "bg-forest text-white hover:bg-forest-deep"
@@ -136,7 +136,7 @@ export function PasskeyManager() {
         href={next}
         className={
           hasPasskey
-            ? "inline-block rounded-md bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-forest-deep"
+            ? "inline-block rounded-none bg-forest px-5 py-2.5 font-mono text-xs tracking-widest uppercase text-white hover:bg-forest-deep"
             : "inline-block text-sm text-bark underline hover:text-forest"
         }
       >

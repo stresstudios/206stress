@@ -100,7 +100,8 @@ src/app/
   api/google/oauth/*        staff calendar linking
   api/cron/reminders        GET   daily schedule post + hold clean-up
   book, dashboard, admin, login, account/passkey
-src/components/foliage.tsx  forest artwork (tree lines, ferns) as inline SVG
+src/components/foliage.tsx  vines and ferns, drawn as SVG
+src/components/service-icon.tsx  glyphs for the price-list grid
 tests/                      availability, pricing, time-zone and webhook tests
 ```
 

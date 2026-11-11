@@ -1,10 +1,14 @@
 /**
- * Decorative forest artwork, drawn as inline SVG so it scales, themes with
- * the palette and adds no image requests. Everything here is aria-hidden.
+ * Decorative vines and foliage, drawn as SVG so they scale, follow the
+ * palette and add no image requests. Everything here is aria-hidden.
  *
  * Shapes come from a seeded generator rather than Math.random so the server
  * and browser always produce identical markup.
  */
+
+const FOREST = "#1f5225";
+const LEAF = "#0a8318";
+const BARK = "#5a3a22";
 
 function seeded(seed: number) {
   let a = seed >>> 0;
@@ -19,57 +23,91 @@ function seeded(seed: number) {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** One pine as stacked triangles plus a trunk, standing on y = ground. */
-function pine(cx: number, ground: number, height: number, width: number): string {
-  const tiers = 4;
-  const trunk = height * 0.12;
-  let d = `M${r1(cx - width * 0.05)} ${ground}h${r1(width * 0.1)}v${r1(-trunk)}h${r1(-width * 0.1)}z`;
-  for (let i = 0; i < tiers; i++) {
-    const top = ground - height + (i * (height - trunk)) / (tiers + 1.5);
-    const bottom = ground - trunk - ((tiers - 1 - i) * (height - trunk)) / (tiers + 1);
-    const half = (width / 2) * ((i + 1.4) / (tiers + 0.4));
-    d += `M${r1(cx)} ${r1(top)}L${r1(cx + half)} ${r1(bottom)}H${r1(cx - half)}z`;
-  }
-  return d;
-}
+/** A pointed leaf of length `len` growing along +x from the origin. */
+const leafPath = (len: number) =>
+  `M0 0Q${r1(len * 0.45)} ${r1(-len * 0.38)} ${r1(len)} 0Q${r1(len * 0.45)} ${r1(len * 0.38)} 0 0z`;
 
-function treeRow(seed: number, count: number, minH: number, maxH: number): string {
-  const rnd = seeded(seed);
-  const step = 1200 / count;
-  let d = "";
-  for (let i = 0; i <= count; i++) {
-    const h = minH + rnd() * (maxH - minH);
-    d += pine(i * step + (rnd() - 0.5) * step * 0.7, 200, h, h * (0.42 + rnd() * 0.14));
-  }
-  return d;
-}
-
-const BACK_ROW = treeRow(7, 30, 70, 170);
-const FRONT_ROW = treeRow(23, 22, 50, 120);
+const TILE_W = 90;
+const TILE_H = 480;
 
 /**
- * A two-layer pine tree line. `back` and `front` are Tailwind fill classes;
- * give `front` the colour of whatever sits below so the trees grow out of it.
+ * One repeatable length of climbing vine, as SVG markup. The stem makes a
+ * whole number of waves over the tile and no leaf crosses its ends, so
+ * copies stack seamlessly.
  */
-export function TreeLine({
-  back,
-  front,
-  className = "",
-}: {
-  back: string;
-  front: string;
-  className?: string;
-}) {
+function vineMarkup(seed: number): string {
+  const rnd = seeded(seed);
+  const mid = TILE_W / 2;
+  const amp = 16;
+  const wave = TILE_H / 2;
+  const xAt = (y: number) => mid + amp * Math.sin((2 * Math.PI * y) / wave);
+  const slopeAt = (y: number) => ((amp * 2 * Math.PI) / wave) * Math.cos((2 * Math.PI * y) / wave);
+
+  let stem = `M${r1(xAt(0))} 0`;
+  for (let y = 6; y <= TILE_H; y += 6) stem += `L${r1(xAt(y))} ${y}`;
+
+  let leaves = "";
+  let side = 1;
+  for (let y = 34; y <= TILE_H - 34; y += 30 + Math.floor(rnd() * 14)) {
+    const x = xAt(y);
+    // Direction the stem is travelling, in degrees, then lean the leaf out.
+    const along = (Math.atan2(1, slopeAt(y)) * 180) / Math.PI;
+    const rot = along - side * (62 + rnd() * 22);
+    const len = 22 + rnd() * 14;
+    const fill = rnd() > 0.45 ? FOREST : LEAF;
+    leaves +=
+      `<g transform="translate(${r1(x)} ${y}) rotate(${r1(rot)})">` +
+      `<path d="M0 0h5" stroke="${BARK}" stroke-width="1.4"/>` +
+      `<g transform="translate(5 0)"><path d="${leafPath(len)}" fill="${fill}"/>` +
+      `<path d="M0 0H${r1(len * 0.82)}" stroke="#fff" stroke-opacity=".45" stroke-width=".8"/></g></g>`;
+    // A curling tendril now and then.
+    if (rnd() > 0.7) {
+      leaves += `<path d="M${r1(x)} ${y + 8}q${-side * 14} 4 ${-side * 12} 14q${side * 2} 7 ${side * 7} 3" fill="none" stroke="${LEAF}" stroke-width="1.1" stroke-linecap="round"/>`;
+    }
+    side = -side;
+  }
+  return `<path d="${stem}" fill="none" stroke="${BARK}" stroke-width="2.4" stroke-linecap="round"/>${leaves}`;
+}
+
+function dataUri(svg: string) {
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+const svgOpen = (w: number, h: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+
+const VERTICAL = [3, 17].map((seed) =>
+  dataUri(`${svgOpen(TILE_W, TILE_H)}${vineMarkup(seed)}</svg>`),
+);
+// The same vine laid on its side (x and y swapped).
+const HORIZONTAL = [8, 29].map((seed) =>
+  dataUri(`${svgOpen(TILE_H, TILE_W)}<g transform="matrix(0 1 1 0 0 0)">${vineMarkup(seed)}</g></svg>`),
+);
+
+/** A vine climbing the full height of its positioned parent. */
+export function VineColumn({ variant = 0, className = "" }: { variant?: 0 | 1; className?: string }) {
   return (
-    <svg
+    <div
       aria-hidden="true"
-      viewBox="0 0 1200 200"
-      preserveAspectRatio="xMidYMax slice"
-      className={`pointer-events-none block w-full ${className}`}
-    >
-      <path d={BACK_ROW} className={back} />
-      <path d={FRONT_ROW} className={front} />
-    </svg>
+      className={`pointer-events-none ${className}`}
+      style={{ backgroundImage: VERTICAL[variant], backgroundRepeat: "repeat-y", width: TILE_W }}
+    />
+  );
+}
+
+/** A vine running the full width of its container, used as a divider. */
+export function VineRow({ variant = 0, className = "" }: { variant?: 0 | 1; className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none w-full ${className}`}
+      style={{
+        backgroundImage: HORIZONTAL[variant],
+        backgroundRepeat: "repeat-x",
+        backgroundPosition: "center",
+        height: TILE_W,
+      }}
+    />
   );
 }
 
@@ -90,17 +128,11 @@ export function Fern({ className = "", seed = 1 }: { className?: string; seed?: 
   }
   return (
     <svg aria-hidden="true" viewBox="0 0 200 200" className={`pointer-events-none ${className}`}>
-      <path
-        d="M10 190Q40 90 160 14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-      />
+      <path d="M10 190Q40 90 160 14" fill="none" stroke={BARK} strokeWidth="2.5" strokeLinecap="round" />
       {leaflets.map((l, i) => (
         <path
           key={i}
-          d={`M0 0Q${r1(l.len * 0.5)} ${r1(-l.len * 0.22)} ${r1(l.len)} 0Q${r1(l.len * 0.5)} ${r1(l.len * 0.22)} 0 0z`}
+          d={leafPath(l.len)}
           transform={`translate(${r1(l.x)} ${r1(l.y)}) rotate(${r1(l.rot)})`}
           fill="currentColor"
         />

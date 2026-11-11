@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Leaf } from "@/components/foliage";
+import { ServiceIcon } from "@/components/service-icon";
 import { hourOptions, priceFor, priceLabel } from "@/lib/pricing";
 import { formatMoney, formatRange } from "@/lib/time";
 import type { PaymentOption, Service } from "@/lib/types";
@@ -62,10 +64,11 @@ function loadSquare(environment: Props["square"]["environment"]): Promise<void> 
 const MIN_BRIEF_LENGTH = 10;
 
 const button =
-  "cursor-pointer rounded-md bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-forest-deep disabled:cursor-not-allowed disabled:opacity-50";
+  "cursor-pointer rounded-none bg-forest px-5 py-2.5 font-mono text-xs tracking-widest uppercase text-white hover:bg-forest-deep disabled:cursor-not-allowed disabled:opacity-50";
 const field =
-  "rounded-md border border-sand bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest";
-const panel = "rounded-xl border border-sand bg-white p-5";
+  "rounded-none border border-ink/20 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-forest";
+const panel = "border-t border-ink/15 pt-5";
+const mono = "font-mono text-xs tracking-widest uppercase";
 
 export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, square }: Props) {
   const requested = useSearchParams().get("service");
@@ -255,7 +258,7 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
   if (hold && phase !== "choose" && phase !== "pay") {
     return (
       <div className={`${panel} space-y-4`} aria-live="polite">
-        <h2 className="text-2xl font-semibold text-ink">
+        <h2 className="text-lg text-ink">
           {phase === "confirming"
             ? "Confirming your payment…"
             : phase === "delayed"
@@ -328,37 +331,54 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
   return (
     <div className="space-y-8">
       <fieldset>
-        <legend className="mb-3 text-sm font-medium text-ink">What are you booking?</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <legend className={`${mono} mb-5 text-ink/60`}>What are you booking?</legend>
+        <div className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 lg:grid-cols-7">
           {services.map((s) => {
-            const label = priceLabel(s);
             const selected = s.id === serviceId;
             return (
               <label
                 key={s.id}
-                className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg border px-4 py-3 text-sm has-focus-visible:outline-2 has-focus-visible:outline-leaf ${
-                  selected ? "border-forest bg-moss" : "border-sand bg-white hover:border-forest"
+                className={`flex flex-col items-center gap-2 pb-2 text-center has-focus-visible:outline-2 has-focus-visible:outline-leaf ${
+                  selected ? "border-b-2 border-forest text-forest" : "border-b-2 border-transparent text-ink/40 hover:text-ink"
                 }`}
               >
-                <span className="flex items-baseline gap-2">
-                  <input
-                    type="radio"
-                    name="service"
-                    className="sr-only"
-                    checked={selected}
-                    onChange={() => chooseService(s.id)}
-                  />
-                  <span className="font-medium text-ink">{s.name}</span>
-                </span>
-                <span className="text-right text-forest">
-                  {label.price}
-                  {label.note && <span className="block text-xs text-bark">{label.note}</span>}
-                </span>
+                <input
+                  type="radio"
+                  name="service"
+                  className="sr-only"
+                  checked={selected}
+                  onChange={() => chooseService(s.id)}
+                />
+                <ServiceIcon name={s.name} className="h-12 w-12" />
+                <span className="font-mono text-[11px] leading-tight tracking-wider uppercase">{s.name}</span>
               </label>
             );
           })}
         </div>
       </fieldset>
+
+      {service && (
+        <section className="max-w-xl space-y-2">
+          <h2 className="text-base text-ink">
+            {service.name}{" "}
+            <span className="text-forest">
+              {priceLabel(service).price}
+              {priceLabel(service).note && ` · ${priceLabel(service).note}`}
+            </span>
+          </h2>
+          {service.description && <p className="text-sm text-bark">{service.description}</p>}
+          {service.details.length > 0 && (
+            <ul className="space-y-1.5 pt-1 text-sm text-ink/85">
+              {service.details.map((d) => (
+                <li key={d} className="flex gap-2">
+                  <Leaf className="mt-1 h-3 w-3 shrink-0 text-leaf" />
+                  <span>{d}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {isSlot && (
         <>
@@ -393,8 +413,8 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
           </div>
 
           <section className="space-y-3">
-            <h2 className="font-sans text-sm font-medium text-ink">
-              Open start times <span className="font-normal text-bark">({timeZone.replace(/_/g, " ")})</span>
+            <h2 className="text-xs text-ink/60">
+              Open start times <span className="text-ink/40">({timeZone.replace(/_/g, " ")})</span>
             </h2>
             {slots === null ? (
               <p className="text-sm text-bark">Checking the team&apos;s calendars…</p>
@@ -412,10 +432,10 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
                     type="button"
                     aria-pressed={slot?.start === s.start}
                     onClick={() => setSlot(s)}
-                    className={`cursor-pointer rounded-md border px-3 py-2 text-sm ${
+                    className={`cursor-pointer rounded-none border px-3 py-2 text-sm ${
                       slot?.start === s.start
                         ? "border-forest bg-forest text-white"
-                        : "border-sand bg-white text-ink hover:border-forest"
+                        : "border-ink/20 bg-white text-ink hover:border-forest"
                     }`}
                   >
                     {timeFmt.format(new Date(s.start))}

@@ -26,7 +26,7 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
     .maybeSingle();
 
   return (
-    <section className="space-y-3 rounded-xl border border-sand bg-white p-5">
+    <section className="space-y-3 border-t border-ink/15 pt-5">
       <h2 className="font-medium text-ink">Google Calendar</h2>
       {conn?.is_active ? (
         <>
@@ -50,7 +50,7 @@ async function CalendarPanel({ user }: { user: SessionUser }) {
           </p>
           <a
             href="/api/google/oauth/start"
-            className="inline-block rounded-md bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep"
+            className="inline-block rounded-none bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep"
           >
             Link Google Calendar
           </a>
@@ -86,7 +86,7 @@ async function StaffSessions({ user }: { user: SessionUser }) {
       {sessions.length === 0 ? (
         <p className="text-sm text-bark">Nothing booked.</p>
       ) : (
-        <ul className="divide-y divide-sand rounded-xl border border-sand bg-white">
+        <ul className="divide-y divide-ink/10 border-y border-ink/15">
           {sessions.map((s) => (
             <li key={s.booking.id} className="p-4 text-sm">
               <p className="text-ink">
@@ -130,7 +130,7 @@ async function CustomerBookings() {
       {rows.length === 0 ? (
         <p className="text-sm text-bark">No bookings yet.</p>
       ) : (
-        <ul className="divide-y divide-sand rounded-xl border border-sand bg-white">
+        <ul className="divide-y divide-ink/10 border-y border-ink/15">
           {rows.map((b) => (
             <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm">
               <div>
@@ -160,7 +160,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
   return (
     <div className="space-y-8">
       {notice && (
-        <p role="status" className="rounded-md border border-sand px-4 py-3 text-sm text-ink/85">
+        <p role="status" className="rounded-none border border-ink/20 px-4 py-3 text-sm text-ink/85">
           {notice}
         </p>
       )}
@@ -183,7 +183,7 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
 export default function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   return (
     <div className="space-y-8">
-      <h1 className="text-3xl font-semibold text-ink">Dashboard</h1>
+      <h1 className="text-xl text-ink">Dashboard</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
