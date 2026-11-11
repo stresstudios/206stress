@@ -1,0 +1,143 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { publicEnv } from "../env";
+import { fetchBusy } from "../google/calendar";
+import { dateInTz, timeToMinutes, weekdayOf, zonedTimeToUtc } from "../time";
+import type { CalendarConnection, Service } from "../types";
+import { consolidateBusy, generateSlots, type Interval } from "./intervals";
+
+/** Gap between offered start times. */
+export const SLOT_STEP_MINUTES = 30;
+/** Bookings must be made at least this far ahead. */
+export const MIN_NOTICE_MINUTES = 120;
+/** How far ahead the public calendar opens. */
+export const MAX_ADVANCE_DAYS = 90;
+
+export type UnavailableReason =
+  | "service_not_found"
+  | "closed"
+  | "no_staff_assigned"
+  | "staff_calendar_unlinked";
+
+export interface AvailabilityResult {
+  date: string;
+  timeZone: string;
+  slots: { start: string; end: string }[];
+  /** Set when the day has no slots for a structural reason. */
+  reason?: UnavailableReason;
+}
+
+/**
+ * Consolidated availability for one service on one studio-local date.
+ *
+ * For every staff member the service requires, busy time is gathered from two
+ * sources: their own Google Calendar (via Freebusy, with their own OAuth
+ * grant) and bookings already held or confirmed in this platform. All of it is
+ * unioned into one busy list, and a slot is offered only if it avoids that
+ * union entirely, i.e. only when every required person is free.
+ *
+ * The engine fails closed: if any required person has no linked calendar, the
+ * day shows no slots, and if Google cannot be reached the call throws
+ * (CalendarUnavailableError) rather than guess.
+ */
+export async function getAvailability(
+  admin: SupabaseClient,
+  serviceId: string,
+  date: string,
+  now: Date = new Date(),
+): Promise<AvailabilityResult> {
+  const timeZone = publicEnv.studioTimezone;
+  const empty = (reason: UnavailableReason): AvailabilityResult => ({
+    date,
+    timeZone,
+    slots: [],
+    reason,
+  });
+
+  const [serviceRes, hoursRes, staffRes] = await Promise.all([
+    admin.from("services").select("*").eq("id", serviceId).eq("is_active", true).maybeSingle(),
+    admin.from("studio_hours").select("opens, closes").eq("weekday", weekdayOf(date)).maybeSingle(),
+    admin.from("service_staff").select("staff_id").eq("service_id", serviceId),
+  ]);
+  for (const r of [serviceRes, hoursRes, staffRes]) {
+    if (r.error) throw new Error(r.error.message);
+  }
+
+  const service = serviceRes.data as Service | null;
+  if (!service) return empty("service_not_found");
+  if (!hoursRes.data) return empty("closed");
+
+  let staffIds = (staffRes.data ?? []).map((r) => r.staff_id as string);
+  if (staffIds.length) {
+    const { data: active, error } = await admin
+      .from("profiles")
+      .select("id")
+      .in("id", staffIds)
+      .eq("is_active", true);
+    if (error) throw new Error(error.message);
+    staffIds = (active ?? []).map((p) => p.id as string);
+  }
+  if (!staffIds.length) return empty("no_staff_assigned");
+
+  const { data: connRows, error: connErr } = await admin
+    .from("staff_calendar_connections")
+    .select("*")
+    .in("staff_id", staffIds)
+    .eq("is_active", true);
+  if (connErr) throw new Error(connErr.message);
+  const connections = (connRows ?? []) as CalendarConnection[];
+  if (connections.length !== staffIds.length) return empty("staff_calendar_unlinked");
+
+  const window: Interval = {
+    start: zonedTimeToUtc(date, timeToMinutes(hoursRes.data.opens), timeZone).getTime(),
+    end: zonedTimeToUtc(date, timeToMinutes(hoursRes.data.closes), timeZone).getTime(),
+  };
+  const padMs = service.buffer_minutes * 60_000;
+  // Look slightly beyond opening hours so that buffers around events just
+  // outside them are still respected.
+  const from = new Date(window.start - padMs);
+  const to = new Date(window.end + padMs);
+
+  const [calendarBusy, internal] = await Promise.all([
+    // One Freebusy call per person, in parallel: each uses that person's token.
+    Promise.all(connections.map((c) => fetchBusy(admin, c, from, to))),
+    admin.rpc("get_staff_busy", {
+      p_staff: staffIds,
+      p_from: from.toISOString(),
+      p_to: to.toISOString(),
+    }),
+  ]);
+  if (internal.error) throw new Error(internal.error.message);
+
+  const internalBusy: Interval[] = (
+    (internal.data ?? []) as { starts_at: string; ends_at: string }[]
+  ).map((r) => ({ start: Date.parse(r.starts_at), end: Date.parse(r.ends_at) }));
+
+  const slots = generateSlots({
+    windows: [window],
+    busy: consolidateBusy([...calendarBusy, internalBusy], padMs),
+    durationMs: service.duration_minutes * 60_000,
+    stepMs: SLOT_STEP_MINUTES * 60_000,
+    notBefore: now.getTime() + MIN_NOTICE_MINUTES * 60_000,
+  });
+
+  return {
+    date,
+    timeZone,
+    slots: slots.map((s) => ({
+      start: new Date(s.start).toISOString(),
+      end: new Date(s.end).toISOString(),
+    })),
+  };
+}
+
+/** Re-checks a specific start time against live calendars before holding it. */
+export async function isSlotAvailable(
+  admin: SupabaseClient,
+  serviceId: string,
+  startsAt: Date,
+): Promise<boolean> {
+  const date = dateInTz(startsAt, publicEnv.studioTimezone);
+  const { slots } = await getAvailability(admin, serviceId, date);
+  return slots.some((s) => Date.parse(s.start) === startsAt.getTime());
+}

@@ -1,0 +1,171 @@
+# Stress Studios booking platform
+
+Online booking for Stress Studios, LLC. Clients pick a session, see only the
+times when every required team member is free, and lock the slot with a
+deposit or full payment. The team gets confirmations, receipts and schedule
+reminders in Lark.
+
+**Stack:** Next.js 16 (App Router, TypeScript), Tailwind CSS 4, Supabase
+(Auth + Postgres), Google Calendar API, Square Web Payments SDK + Payments
+API, Lark Open Platform.
+
+## How a booking works
+
+```
+client                    server                          third parties
+------                    ------                          -------------
+pick service + date  ->   GET /api/availability      ->   Google Freebusy (one call per
+                          merge all busy time             required staff member) + held and
+                          return open slots only          confirmed bookings in Postgres
+
+pick slot            ->   POST /api/bookings
+                          re-check live calendars
+                          create_booking_hold()           status = pending_payment,
+                                                          slot held for 15 minutes
+
+enter card           ->   (Square iframe)            ->   Square returns a one-time token
+                     ->   POST /api/payments         ->   Square CreatePayment
+                          amount comes from the DB        (reference_id = booking id)
+
+poll booking status       POST /api/webhooks/square  <-   Square payment.updated (signed)
+                          verify signature
+                          record_square_payment()         status = confirmed
+                          then, after responding:    ->   Google Calendar events for the team
+                                                     ->   Lark: confirmation + receipt cards
+                                                     ->   Lark Base: tracking-sheet row
+```
+
+Three rules hold the design together:
+
+1. **A booking is confirmed only by Square's signed webhook.** The payment
+   route never confirms, so nothing the browser sends can produce a
+   confirmed session.
+2. **Availability fails closed.** If a required staff member has not linked a
+   calendar, or Google cannot be reached, no slots are offered rather than
+   risk a double-booking.
+3. **Postgres has the last word on double-booking.** An exclusion constraint
+   on `booking_staff` makes overlapping active bookings for one person
+   impossible, whatever the application does.
+
+## Project layout
+
+```
+supabase/migrations/        schema, RLS policies, booking/payment functions
+supabase/seed.sql           example services and opening hours
+src/proxy.ts                session refresh + sign-in gate (/dashboard, /admin)
+src/lib/
+  auth.ts                   session user, role guards
+  availability/intervals.ts pure interval maths (merge, consolidate, slots)
+  availability/index.ts     multi-calendar aggregation engine
+  google/                   OAuth flow, token refresh, Freebusy, event insert
+  square.ts                 CreatePayment, webhook signature check
+  lark/                     bot webhooks, Open API client, cards, Base sync
+  bookings.ts               post-payment side effects
+  crypto.ts                 AES-256-GCM token encryption, signed OAuth state
+src/app/
+  api/availability          GET   public slot list
+  api/bookings              POST  place a hold; GET /:id for status
+  api/payments              POST  charge a card token
+  api/webhooks/square       POST  payment confirmation
+  api/webhooks/lark         POST  Lark event subscription ("schedule" command)
+  api/google/oauth/*        staff calendar linking
+  api/cron/reminders        GET   daily schedule post + hold clean-up
+  book, dashboard, admin, login
+tests/                      availability, time-zone and webhook-signature tests
+```
+
+## Roles
+
+| Role       | Can                                                                 |
+| ---------- | ------------------------------------------------------------------- |
+| `customer` | Book and pay, see their own bookings and payments                    |
+| `employee` | Also: link a Google Calendar, see all bookings and their own sessions |
+| `admin`    | Also: change roles, edit services, hours and staff assignments       |
+
+Roles live in `profiles.role` and are enforced twice: by row level security in
+Postgres, and by `requireRole()` in every route handler. New sign-ups are
+always `customer`. Browser clients have no write access to `role` at the
+column-privilege level; role changes go through the admin page.
+
+## Setup
+
+1. **Install**
+
+   ```bash
+   npm install
+   ```
+
+   ```bash
+   cp .env.example .env.local
+   ```
+
+2. **Supabase.** Create a project, run
+   `supabase/migrations/20261111000000_init.sql` (SQL editor or
+   `supabase db push`), then edit and run `supabase/seed.sql`. Add
+   `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
+
+3. **First admin.** Sign in once through `/login`, then in the SQL editor:
+
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@example.com';
+   ```
+
+   Promote engineers to `employee` from `/admin`, and assign them to
+   services in `service_staff` (see the comment in `seed.sql`).
+
+4. **Google.** In Google Cloud, enable the Calendar API and create an OAuth
+   client (Web application) with redirect URI
+   `{APP_URL}/api/google/oauth/callback`. Each staff member then links their
+   calendar from `/dashboard`. Scopes requested: `calendar.freebusy` (busy
+   blocks only, never event details) and `calendar.events` (to add confirmed
+   sessions).
+
+5. **Square.** Create an application, copy the application id, location id
+   and access token. Under Webhooks, add a subscription for
+   `payment.created` and `payment.updated` pointing at
+   `{APP_URL}/api/webhooks/square` and copy its signature key. The URL
+   registered must match `APP_URL` exactly, since it is part of the signature.
+
+6. **Lark.** Add a custom bot to each channel (bookings, finance, schedule)
+   and paste the webhook URLs into `.env.local`. One URL is enough to start;
+   the others fall back to it. Optionally create a self-built app for:
+   - **Tracking sheet:** a Base table with columns `Booking ID`, `Client`,
+     `Email`, `Service`, `Team` (text), `Start`, `End` (date), `Status`
+     (text), `Total`, `Paid`, `Balance` (number). Give the app edit access.
+   - **Schedule command:** subscribe to `im.message.receive_v1` with request
+     URL `{APP_URL}/api/webhooks/lark`; mention the bot with "schedule" or
+     "schedule tomorrow".
+
+7. **Reminders.** `vercel.json` calls `/api/cron/reminders` daily at 01:00
+   UTC, posting the next day's sessions. Any scheduler works: send
+   `Authorization: Bearer $CRON_SECRET`.
+
+## Development
+
+```bash
+npm run dev
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run typecheck
+```
+
+```bash
+npm run lint
+```
+
+Square can only deliver webhooks to a public URL, so local checkout stays at
+"Confirming your payment" unless the dev server is exposed through a tunnel
+and that URL is registered in the Square sandbox (set `APP_URL` to match).
+
+## Not built yet
+
+- Cancellation, rescheduling and refunds (bookings can be cancelled in SQL;
+  refunds are issued in the Square Dashboard).
+- Collecting the remaining balance online after a deposit.
+- Client-facing email confirmations (Square emails its own receipt).
+- An admin UI for services, hours and staff assignments (edit the tables).
