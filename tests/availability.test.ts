@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { consolidateBusy, generateSlots, mergeIntervals } from "@/lib/availability/intervals";
-import { addDays, dateInTz, weekdayOf, zonedTimeToUtc } from "@/lib/time";
+import { addDays, dateInTz, localDayBounds, weekdayOf, zonedTimeToUtc } from "@/lib/time";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -73,6 +73,22 @@ describe("consolidated availability", () => {
     expect(starts(slots)).toEqual(["13:00", "14:00"]);
   });
 
+  it("24/7: offers starts all day, including sessions that run past midnight", () => {
+    const day = localDayBounds("2030-01-07", "UTC");
+    const durationMs = 3 * HOUR;
+    const slots = generateSlots({
+      windows: [{ start: day.start, end: day.end - 1 + durationMs }],
+      busy: [{ start: at("2030-01-07T12:00:00Z"), end: at("2030-01-07T13:00:00Z") }],
+      durationMs,
+      stepMs: 60 * MIN,
+    });
+    const s = starts(slots);
+    expect(s[0]).toBe("00:00");
+    expect(s).not.toContain("10:00"); // would overlap the 12:00 commitment
+    expect(s).toContain("13:00");
+    expect(s.at(-1)).toBe("23:00"); // 23:00 to 02:00 the next day
+  });
+
   it("returns nothing when the day is fully blocked", () => {
     expect(
       generateSlots({ windows: [day], busy: [day], durationMs: HOUR, stepMs: 30 * MIN }),
@@ -93,6 +109,16 @@ describe("time zones", () => {
     expect(zonedTimeToUtc("2030-03-10", 10 * 60, LA).toISOString()).toBe("2030-03-10T17:00:00.000Z");
     expect(zonedTimeToUtc("2030-03-10", 0, LA).toISOString()).toBe("2030-03-10T08:00:00.000Z");
     expect(zonedTimeToUtc("2030-11-03", 10 * 60, LA).toISOString()).toBe("2030-11-03T18:00:00.000Z");
+  });
+
+  it("local days are 23 or 25 hours long on DST changeovers", () => {
+    const span = (d: string) => {
+      const b = localDayBounds(d, LA);
+      return (b.end - b.start) / 3_600_000;
+    };
+    expect(span("2030-03-10")).toBe(23);
+    expect(span("2030-11-03")).toBe(25);
+    expect(span("2030-06-01")).toBe(24);
   });
 
   it("derives the studio-local date and weekday", () => {

@@ -25,14 +25,27 @@ export interface Service {
   scheduling: ServiceScheduling;
   price_cents: number;
   min_hours: number;
-  max_hours: number;
+  /** Longest bookable session in hours; null means no cap. */
+  max_hours: number | null;
   /** Session length for flat-priced slot services. */
   duration_minutes: number;
   deposit_percent: number;
   fixed_deposit_cents: number | null;
+  /** False when only the deposit is taken online (balance after delivery). */
+  allow_pay_in_full: boolean;
   details: string[];
   buffer_minutes: number;
   is_active: boolean;
+  sort_order: number;
+}
+
+/** An optional paid extra chosen at checkout, e.g. rush mix and master. */
+export interface ServiceAddon {
+  id: string;
+  service_id: string;
+  name: string;
+  description: string | null;
+  price_cents: number;
   sort_order: number;
 }
 

@@ -5,18 +5,21 @@ import { MAX_ADVANCE_DAYS } from "@/lib/availability";
 import { publicEnv } from "@/lib/env";
 import { createPublicClient } from "@/lib/supabase/server";
 import { addDays, dateInTz } from "@/lib/time";
-import type { Service } from "@/lib/types";
+import type { Service, ServiceAddon } from "@/lib/types";
 
 async function Booking() {
-  const [user, { data }] = await Promise.all([
+  const supabase = createPublicClient();
+  const [user, { data }, { data: addons }] = await Promise.all([
     getSessionUser(),
-    createPublicClient().from("services").select("*").eq("is_active", true).order("sort_order"),
+    supabase.from("services").select("*").eq("is_active", true).order("sort_order"),
+    supabase.from("service_addons").select("*").eq("is_active", true).order("sort_order"),
   ]);
   const today = dateInTz(new Date(), publicEnv.studioTimezone);
 
   return (
     <BookingFlow
       services={(data ?? []) as Service[]}
+      addons={(addons ?? []) as ServiceAddon[]}
       signedIn={!!user}
       timeZone={publicEnv.studioTimezone}
       minDate={today}

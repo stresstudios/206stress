@@ -44,6 +44,14 @@ export function zonedTimeToUtc(date: string, minutes: number, timeZone: string):
   return new Date(second);
 }
 
+/** Midnight-to-midnight bounds of a studio-local date, in epoch ms (23 or 25 hours on DST days). */
+export function localDayBounds(date: string, timeZone: string): { start: number; end: number } {
+  return {
+    start: zonedTimeToUtc(date, 0, timeZone).getTime(),
+    end: zonedTimeToUtc(addDays(date, 1), 0, timeZone).getTime(),
+  };
+}
+
 /** Calendar date (YYYY-MM-DD) of an instant as seen in `timeZone`. */
 export function dateInTz(date: Date, timeZone: string): string {
   const p = partsIn(date, timeZone);

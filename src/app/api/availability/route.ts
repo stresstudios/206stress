@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAvailability, MAX_ADVANCE_DAYS } from "@/lib/availability";
 import { publicEnv } from "@/lib/env";
 import { CalendarUnavailableError } from "@/lib/google/calendar";
+import { HOURS_SANITY_CAP } from "@/lib/pricing";
 import { createAdminClient } from "@/lib/supabase/server";
 import { addDays, dateInTz, isIsoDate } from "@/lib/time";
 
@@ -10,7 +11,7 @@ const Query = z.object({
   serviceId: z.uuid(),
   date: z.string().refine(isIsoDate, "Expected YYYY-MM-DD"),
   // Session length, for services priced by the hour.
-  hours: z.coerce.number().int().min(1).max(24).optional(),
+  hours: z.coerce.number().int().min(1).max(HOURS_SANITY_CAP).optional(),
 });
 
 /**
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     if (result.reason === "not_schedulable" || result.reason === "invalid_hours") {
       return NextResponse.json({ error: result.reason }, { status: 400 });
     }
-    if (result.reason && result.reason !== "closed") {
+    if (result.reason) {
       // Misconfiguration the customer cannot fix; surface it in server logs.
       console.warn(`[availability] ${serviceId} ${date}: ${result.reason}`);
     }

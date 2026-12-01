@@ -48,6 +48,15 @@ Three rules hold the design together:
    on `booking_staff` makes overlapping active bookings for one person
    impossible, whatever the application does.
 
+## Hours
+
+The studio is hybrid and open 24/7, so there are no opening hours. Any start
+time is offered (every 30 minutes, around the clock) as long as it is at
+least 2 hours away and every required team member is free; sessions may run
+past midnight. The 2-hour notice is enforced in the database as well as in
+the app. `MIN_NOTICE_MINUTES` and `SLOT_STEP_MINUTES` in
+`src/lib/availability/index.ts` change the notice and the spacing.
+
 ## Services and pricing
 
 The price list lives in the `services` table (`supabase/seed.sql` holds the
@@ -55,7 +64,7 @@ The price list lives in the `services` table (`supabase/seed.sql` holds the
 
 | `pricing` | Charged online                                   | Used for                      |
 | --------- | ------------------------------------------------ | ----------------------------- |
-| `hourly`  | rate x hours chosen (`min_hours`..`max_hours`)    | Tracking, podcast, photo shoot |
+| `hourly`  | rate x hours chosen (at least `min_hours`)       | Tracking, podcast, photo shoot |
 | `flat`    | `price_cents`                                    | Mastering, music video        |
 | `quote`   | `fixed_deposit_cents` only; team quotes the rest | Mixing, reels                 |
 
@@ -65,9 +74,22 @@ The price list lives in the `services` table (`supabase/seed.sql` holds the
 | `request`    | No time picked; customer describes the project and pays, and the request shows under "Open requests" on `/admin` and in Lark |
 
 Deposits are `deposit_percent` of the total unless `fixed_deposit_cents` is
-set. `details` holds the bullet points shown under each price. Extras charged
-on the day (overtime, rush mix and master, extra photo edits) are listed for
-customers but not charged online.
+set. Services with `allow_pay_in_full = false` (mastering) take only the
+deposit online; the balance is collected once the work is delivered.
+`details` holds the bullet points shown under each price.
+
+**Session length.** `max_hours` is empty by default, meaning no limit. Admins
+can set or clear a limit per hourly service under "Session length limits" on
+`/admin`. (The API still refuses anything over a week, as a guard against
+nonsense input.)
+
+**Add-ons** are optional paid extras chosen at checkout, stored in
+`service_addons`. Rush mix and master (+$50, priority delivery in 3-5 days)
+is an add-on on Tracking Session. Its price is added to the total, so the
+deposit covers half of it. Each booking keeps a copy of the add-on's name and
+price in `booking_addons`, and add-ons appear in Lark messages, the tracking
+sheet and calendar events. Overtime and extra photo edits are still listed
+for customers but charged on the day.
 
 ## Sign-in
 
@@ -80,7 +102,7 @@ user creates a passkey. There are no passwords.
 
 ```
 supabase/migrations/        schema, RLS policies, booking/payment functions
-supabase/seed.sql           example services and opening hours
+supabase/seed.sql           2026 price list and the rush add-on
 src/proxy.ts                session refresh + sign-in gate (/dashboard, /admin)
 src/lib/
   auth.ts                   session user, role guards
@@ -109,7 +131,7 @@ tests/                      availability, pricing, time-zone and webhook tests
 | ---------- | ------------------------------------------------------------------- |
 | `customer` | Book and pay, see their own bookings and payments                    |
 | `employee` | Also: link a Google Calendar, see all bookings and their own sessions |
-| `admin`    | Also: change roles, edit services, hours and staff assignments       |
+| `admin`    | Also: change roles, set session length limits, edit services and staff assignments |
 
 Roles live in `profiles.role` and are enforced twice: by row level security in
 Postgres, and by `requireRole()` in every route handler. New sign-ups are
@@ -198,8 +220,9 @@ and that URL is registered in the Square sandbox (set `APP_URL` to match).
 
 - Cancellation, rescheduling and refunds (bookings can be cancelled in SQL;
   refunds are issued in the Square Dashboard).
-- Collecting the remaining balance, a quoted final price, or on-the-day
-  extras online after the deposit.
+- Collecting the remaining balance (including mastering's balance after the
+  final master), a quoted final price, or on-the-day extras online.
 - Marking a request as quoted, scheduled or completed (edit the row).
 - Client-facing email confirmations (Square emails its own receipt).
-- An admin UI for services, hours and staff assignments (edit the tables).
+- An admin UI for prices, add-ons and staff assignments (edit the tables;
+  session length limits already have one).

@@ -2,7 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publicEnv } from "../env";
 import { fetchBusy } from "../google/calendar";
-import { dateInTz, timeToMinutes, weekdayOf, zonedTimeToUtc } from "../time";
+import { maxHoursFor } from "../pricing";
+import { dateInTz, localDayBounds } from "../time";
 import type { CalendarConnection, Service } from "../types";
 import { consolidateBusy, generateSlots, type Interval } from "./intervals";
 
@@ -17,7 +18,6 @@ export type UnavailableReason =
   | "service_not_found"
   | "not_schedulable"
   | "invalid_hours"
-  | "closed"
   | "no_staff_assigned"
   | "staff_calendar_unlinked";
 
@@ -39,6 +39,10 @@ export interface AvailabilityResult {
  * unioned into one busy list, and a slot is offered only if it avoids that
  * union entirely, i.e. only when every required person is free.
  *
+ * The studio runs 24/7, so there are no opening hours: every start time on
+ * the date (every SLOT_STEP_MINUTES from local midnight) is a candidate, and
+ * a session may run past midnight into the next day.
+ *
  * The engine fails closed: if any required person has no linked calendar, the
  * day shows no slots, and if Google cannot be reached the call throws
  * (CalendarUnavailableError) rather than guess.
@@ -58,12 +62,11 @@ export async function getAvailability(
     reason,
   });
 
-  const [serviceRes, hoursRes, staffRes] = await Promise.all([
+  const [serviceRes, staffRes] = await Promise.all([
     admin.from("services").select("*").eq("id", serviceId).eq("is_active", true).maybeSingle(),
-    admin.from("studio_hours").select("opens, closes").eq("weekday", weekdayOf(date)).maybeSingle(),
     admin.from("service_staff").select("staff_id").eq("service_id", serviceId),
   ]);
-  for (const r of [serviceRes, hoursRes, staffRes]) {
+  for (const r of [serviceRes, staffRes]) {
     if (r.error) throw new Error(r.error.message);
   }
 
@@ -72,7 +75,6 @@ export async function getAvailability(
   if (service.scheduling !== "slot") return empty("not_schedulable");
   const durationMinutes = sessionMinutes(service, hours);
   if (durationMinutes === null) return empty("invalid_hours");
-  if (!hoursRes.data) return empty("closed");
 
   let staffIds = (staffRes.data ?? []).map((r) => r.staff_id as string);
   if (staffIds.length) {
@@ -95,13 +97,15 @@ export async function getAvailability(
   const connections = (connRows ?? []) as CalendarConnection[];
   if (connections.length !== staffIds.length) return empty("staff_calendar_unlinked");
 
-  const window: Interval = {
-    start: zonedTimeToUtc(date, timeToMinutes(hoursRes.data.opens), timeZone).getTime(),
-    end: zonedTimeToUtc(date, timeToMinutes(hoursRes.data.closes), timeZone).getTime(),
-  };
+  const durationMs = durationMinutes * 60_000;
+  const day = localDayBounds(date, timeZone);
+  // Starts must fall on this date, but the session may end tomorrow. The
+  // window's end is the latest end time that still has a start before
+  // midnight (generateSlots requires start + duration <= end).
+  const window: Interval = { start: day.start, end: day.end - 1 + durationMs };
   const padMs = service.buffer_minutes * 60_000;
-  // Look slightly beyond opening hours so that buffers around events just
-  // outside them are still respected.
+  // Look slightly beyond the window so buffers around neighbouring events
+  // are still respected.
   const from = new Date(window.start - padMs);
   const to = new Date(window.end + padMs);
 
@@ -123,7 +127,7 @@ export async function getAvailability(
   const slots = generateSlots({
     windows: [window],
     busy: consolidateBusy([...calendarBusy, internalBusy], padMs),
-    durationMs: durationMinutes * 60_000,
+    durationMs,
     stepMs: SLOT_STEP_MINUTES * 60_000,
     notBefore: now.getTime() + MIN_NOTICE_MINUTES * 60_000,
   });
@@ -142,7 +146,7 @@ export async function getAvailability(
 function sessionMinutes(service: Service, hours: number | undefined): number | null {
   if (service.pricing !== "hourly") return service.duration_minutes;
   if (!hours || !Number.isInteger(hours)) return null;
-  if (hours < service.min_hours || hours > service.max_hours) return null;
+  if (hours < service.min_hours || hours > maxHoursFor(service)) return null;
   return hours * 60;
 }
 

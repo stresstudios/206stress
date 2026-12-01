@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { hourOptions, priceFor, priceLabel } from "@/lib/pricing";
+import { maxHoursFor, priceFor, priceLabel } from "@/lib/pricing";
 import { formatMoney, formatRange } from "@/lib/time";
-import type { PaymentOption, Service } from "@/lib/types";
+import type { PaymentOption, Service, ServiceAddon } from "@/lib/types";
 
 interface SquareCard {
   attach(target: HTMLElement): Promise<void>;
@@ -33,6 +33,7 @@ interface Hold {
 }
 interface Props {
   services: Service[];
+  addons: ServiceAddon[];
   signedIn: boolean;
   timeZone: string;
   minDate: string;
@@ -67,7 +68,7 @@ const field =
   "rounded-md border border-edge bg-field px-3 py-2 text-sm text-ink outline-none focus:border-leaf";
 const panel = "rounded-lg border border-edge p-5";
 
-export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, square }: Props) {
+export function BookingFlow({ services, addons, signedIn, timeZone, minDate, maxDate, square }: Props) {
   const requested = useSearchParams().get("service");
   const [serviceId, setServiceId] = useState(
     services.find((s) => s.id === requested)?.id ?? services[0]?.id ?? "",
@@ -79,6 +80,7 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
   const [slotsError, setSlotsError] = useState<string | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [option, setOption] = useState<PaymentOption>("deposit");
+  const [addonIds, setAddonIds] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [hold, setHold] = useState<Hold | null>(null);
   const [phase, setPhase] = useState<"choose" | "pay" | "confirming" | "confirmed" | "delayed">("choose");
@@ -88,7 +90,9 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
 
   const isSlot = service?.scheduling === "slot";
   const isHourly = service?.pricing === "hourly";
-  const price = service ? priceFor(service, hours) : null;
+  const serviceAddons = addons.filter((a) => a.service_id === serviceId);
+  const chosenAddons = serviceAddons.filter((a) => addonIds.includes(a.id));
+  const price = service ? priceFor(service, hours, chosenAddons) : null;
   const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
 
   // Load consolidated availability whenever the service, length or day changes.
@@ -130,6 +134,7 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
       setServiceId(id);
       setHours(next?.min_hours ?? 1);
       setOption("deposit");
+      setAddonIds([]);
     });
   }
 
@@ -144,9 +149,10 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           serviceId,
-          paymentOption: price.canPayDeposit ? option : "full",
+          paymentOption: price.canChoose ? option : price.canPayDeposit ? "deposit" : "full",
           startsAt: isSlot ? slot?.start : undefined,
           hours: isHourly ? hours : undefined,
+          addonIds: chosenAddons.map((a) => a.id),
           notes,
         }),
       });
@@ -274,7 +280,7 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
             {hold.quoteRequired
               ? "That's your deposit. We'll be in touch with a quote for the final price before any work starts."
               : hold.amountDueCents < hold.totalCents
-                ? `The remaining ${formatMoney(hold.totalCents - hold.amountDueCents, hold.currency)} is due at your session.`
+                ? `The remaining ${formatMoney(hold.totalCents - hold.amountDueCents, hold.currency)} is due ${when ? "at your session" : "once the work is delivered"}.`
                 : !when && "We'll be in touch to arrange the details."}
           </p>
         )}
@@ -379,17 +385,29 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
             {isHourly && service && (
               <label className="space-y-1 text-sm text-ink/85">
                 <span className="block">Length</span>
-                <select
-                  value={hours}
-                  onChange={(e) => pick(() => setHours(Number(e.target.value)))}
-                  className={field}
-                >
-                  {hourOptions(service).map((h) => (
-                    <option key={h} value={h}>
-                      {h} hours ({formatMoney(service.price_cents * h)})
-                    </option>
-                  ))}
-                </select>
+                <span className={`${field} flex items-center gap-3 py-1`}>
+                  <button
+                    type="button"
+                    aria-label="One hour less"
+                    disabled={hours <= service.min_hours}
+                    onClick={() => pick(() => setHours((h) => h - 1))}
+                    className="cursor-pointer px-2 text-lg leading-none disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    −
+                  </button>
+                  <output aria-live="polite" className="min-w-28 text-center">
+                    {hours} hours ({formatMoney(service.price_cents * hours)})
+                  </output>
+                  <button
+                    type="button"
+                    aria-label="One hour more"
+                    disabled={hours >= maxHoursFor(service)}
+                    onClick={() => pick(() => setHours((h) => h + 1))}
+                    className="cursor-pointer px-2 text-lg leading-none disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    +
+                  </button>
+                </span>
               </label>
             )}
             <label className="space-y-1 text-sm text-ink/85">
@@ -409,6 +427,10 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
             <h2 className="text-sm text-ink/85">
               Open start times <span className="text-bark">({timeZone.replace(/_/g, " ")})</span>
             </h2>
+            <p className="text-xs text-bark">
+              Open 24/7. Sessions can start any time at least 2 hours from now and may run past
+              midnight.
+            </p>
             {slots === null ? (
               <p className="text-sm text-bark">Checking the team&apos;s calendars…</p>
             ) : slotsError ? (
@@ -451,6 +473,30 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
             </p>
           )}
 
+          {serviceAddons.length > 0 && (
+            <fieldset className="space-y-2 text-sm text-ink/85">
+              <legend className="mb-1 text-bark">Add-ons</legend>
+              {serviceAddons.map((a) => (
+                <label key={a.id} className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-1 accent-forest"
+                    checked={addonIds.includes(a.id)}
+                    onChange={(e) =>
+                      setAddonIds((ids) =>
+                        e.target.checked ? [...ids, a.id] : ids.filter((id) => id !== a.id),
+                      )
+                    }
+                  />
+                  <span>
+                    {a.name} (+{formatMoney(a.price_cents)})
+                    {a.description && <span className="block text-xs text-bark">{a.description}</span>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+
           <fieldset className="space-y-2 text-sm text-ink/85">
             <legend className="mb-1 text-bark">Payment</legend>
             {price.quoteRequired ? (
@@ -458,7 +504,12 @@ export function BookingFlow({ services, signedIn, timeZone, minDate, maxDate, sq
                 {formatMoney(price.depositCents)} deposit now. The final price depends on your
                 project and is quoted before work starts.
               </p>
-            ) : price.canPayDeposit ? (
+            ) : price.canPayDeposit && !price.canChoose ? (
+              <p>
+                {formatMoney(price.depositCents)} deposit now. The remaining{" "}
+                {formatMoney(price.totalCents - price.depositCents)} is due once the work is delivered.
+              </p>
+            ) : price.canChoose ? (
               <>
                 <label className="flex items-center gap-2">
                   <input

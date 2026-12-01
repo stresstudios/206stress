@@ -51,8 +51,9 @@ export default function Home() {
       <section className="space-y-5">
         <h1 className="text-4xl font-semibold tracking-tight text-ink">Book studio time</h1>
         <p className="max-w-xl text-bark">
-          Pick a session, choose an open time, and lock it in with a deposit. Times shown are
-          the ones when the room and your engineer are both free.
+          We&apos;re open 24/7. Pick a session, choose any open time at least 2 hours from
+          now, and lock it in with a deposit. Times shown are the ones when the room and your
+          engineer are both free.
         </p>
         <Link
           href="/book"

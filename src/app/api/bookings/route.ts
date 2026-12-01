@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { isSlotAvailable } from "@/lib/availability";
 import { HOLD_MINUTES } from "@/lib/bookings";
 import { CalendarUnavailableError } from "@/lib/google/calendar";
+import { HOURS_SANITY_CAP } from "@/lib/pricing";
 import { createAdminClient } from "@/lib/supabase/server";
 import { amountRequiredCents, type Booking, type Service } from "@/lib/types";
 
@@ -13,7 +14,9 @@ const Body = z.object({
   /** Required for calendar-booked services. */
   startsAt: z.iso.datetime().optional(),
   /** Required for services priced by the hour. */
-  hours: z.number().int().min(1).max(24).optional(),
+  hours: z.number().int().min(1).max(HOURS_SANITY_CAP).optional(),
+  /** Optional paid extras for this service (for example rush mix and master). */
+  addonIds: z.array(z.uuid()).max(10).optional(),
   notes: z.string().trim().max(2000).optional(),
 });
 
@@ -35,7 +38,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   }
-  const { serviceId, startsAt, hours, paymentOption, notes } = parsed.data;
+  const { serviceId, startsAt, hours, paymentOption, notes, addonIds } = parsed.data;
   const admin = createAdminClient();
 
   const { data: serviceRow } = await admin
@@ -76,13 +79,14 @@ export async function POST(request: NextRequest) {
     p_hours: service.pricing === "hourly" ? (hours ?? null) : null,
     p_notes: notes || null,
     p_hold_minutes: HOLD_MINUTES,
+    p_addons: addonIds ?? [],
   });
   if (error) {
     if (error.code === "23P01") {
       return NextResponse.json({ error: "slot_unavailable" }, { status: 409 });
     }
-    if (error.message === "invalid_hours") {
-      return NextResponse.json({ error: "invalid_hours" }, { status: 400 });
+    if (["invalid_hours", "invalid_addons", "too_soon"].includes(error.message)) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
     console.error("[bookings] create_booking_hold failed", error);
     return NextResponse.json({ error: "internal_error" }, { status: 500 });

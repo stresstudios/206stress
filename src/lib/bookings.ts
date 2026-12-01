@@ -5,6 +5,7 @@ import {
   notifyBookingConfirmed,
   notifyPaymentConflict,
   notifyPaymentReceipt,
+  serviceLabel,
   syncBookingToBase,
   type BookingDetail,
 } from "./lark/notify";
@@ -30,12 +31,14 @@ export async function loadBookingDetails(
   const profileIds = [
     ...new Set([...bookings.map((b) => b.customer_id), ...(staffRows ?? []).map((r) => r.staff_id)]),
   ];
-  const [profilesRes, servicesRes] = await Promise.all([
+  const [profilesRes, servicesRes, addonsRes] = await Promise.all([
     admin.from("profiles").select("id, full_name, email, phone").in("id", profileIds),
     admin.from("services").select("id, name").in("id", [...new Set(bookings.map((b) => b.service_id))]),
+    admin.from("booking_addons").select("booking_id, name").in("booking_id", ids),
   ]);
   if (profilesRes.error) throw new Error(profilesRes.error.message);
   if (servicesRes.error) throw new Error(servicesRes.error.message);
+  if (addonsRes.error) throw new Error(addonsRes.error.message);
 
   const profiles = new Map(
     (profilesRes.data as Pick<Profile, "id" | "full_name" | "email" | "phone">[]).map((p) => [p.id, p]),
@@ -50,6 +53,9 @@ export async function loadBookingDetails(
     customerEmail: profiles.get(booking.customer_id)?.email ?? null,
     customerPhone: profiles.get(booking.customer_id)?.phone ?? null,
     staffNames: (staffRows ?? []).filter((r) => r.booking_id === booking.id).map((r) => nameOf(r.staff_id)),
+    addonNames: (addonsRes.data ?? [])
+      .filter((r) => r.booking_id === booking.id)
+      .map((r) => r.name as string),
   }));
 }
 
@@ -130,7 +136,7 @@ async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail)
       const eventId = await createSessionEvent(admin, conn, {
         bookingId: booking.id,
         staffId: conn.staff_id,
-        summary: `${detail.serviceName}: ${detail.customerName}`,
+        summary: `${serviceLabel(detail)}: ${detail.customerName}`,
         description: [
           `Client: ${detail.customerName}${detail.customerEmail ? ` <${detail.customerEmail}>` : ""}`,
           detail.customerPhone ? `Phone: ${detail.customerPhone}` : null,

@@ -11,7 +11,12 @@ export interface BookingDetail {
   customerEmail: string | null;
   customerPhone: string | null;
   staffNames: string[];
+  /** Paid extras on this booking, e.g. "Rush mix and master". */
+  addonNames: string[];
 }
+
+/** "Tracking Session + Rush mix and master", for compact one-line labels. */
+export const serviceLabel = (d: BookingDetail) => [d.serviceName, ...d.addonNames].join(" + ");
 
 const md = (content: string) => ({ tag: "div", text: { tag: "lark_md", content } });
 
@@ -36,6 +41,7 @@ function sessionLines(d: BookingDetail): string[] {
   const { booking: b } = d;
   return [
     `**Service:** ${d.serviceName}${b.hours ? ` (${b.hours} hr)` : ""}`,
+    ...(d.addonNames.length ? [`**Add-ons:** ${d.addonNames.join(", ")}`] : []),
     `**When:** ${formatWhen(b, publicEnv.studioTimezone)}`,
     `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
     ...(d.customerPhone ? [`**Phone:** ${d.customerPhone}`] : []),
@@ -119,7 +125,7 @@ export function scheduleCard(title: string, sessions: BookingDetail[]): LarkCard
         const balance = Math.max(d.booking.total_cents - d.booking.amount_paid_cents, 0);
         return (
           `**${formatWhen(d.booking, publicEnv.studioTimezone)}**\n` +
-          `${d.serviceName} with ${d.customerName}\n` +
+          `${serviceLabel(d)} with ${d.customerName}\n` +
           `Team: ${d.staffNames.join(", ") || "unassigned"}` +
           (balance ? `\nBalance due on the day: ${formatMoney(balance, d.booking.currency)}` : "")
         );
@@ -149,7 +155,7 @@ export async function syncBookingToBase(d: BookingDetail): Promise<string | null
     "Booking ID": b.id,
     Client: d.customerName,
     Email: d.customerEmail ?? "",
-    Service: d.serviceName,
+    Service: serviceLabel(d),
     Team: d.staffNames.join(", "),
     // Requests have no slot yet; leave the date cells empty.
     ...(b.starts_at && b.ends_at

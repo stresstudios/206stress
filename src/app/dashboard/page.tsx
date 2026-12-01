@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
+import { serviceLabel } from "@/lib/lark/notify";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
@@ -93,7 +94,7 @@ async function StaffSessions({ user }: { user: SessionUser }) {
                 {formatWhen(s.booking, publicEnv.studioTimezone)}
               </p>
               <p className="text-bark">
-                {s.serviceName} with {s.customerName}
+                {serviceLabel(s)} with {s.customerName}
                 {s.booking.total_cents > s.booking.amount_paid_cents &&
                   ` · balance due ${formatMoney(s.booking.total_cents - s.booking.amount_paid_cents, s.booking.currency)}`}
               </p>
