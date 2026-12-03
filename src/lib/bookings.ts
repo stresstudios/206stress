@@ -5,6 +5,8 @@ import {
   notifyBookingConfirmed,
   notifyPaymentConflict,
   notifyPaymentReceipt,
+  notifyPaymentVoided,
+  notifyQuoteSet,
   serviceLabel,
   syncBookingToBase,
   type BookingDetail,
@@ -87,12 +89,17 @@ export async function runPaymentSideEffects(
     tasks.push(notifyPaymentConflict(detail, payment.squarePaymentId, payment.amountCents));
   } else {
     tasks.push(
-      notifyPaymentReceipt(detail, {
-        amount_cents: payment.amountCents,
-        currency: payment.currency,
-        receipt_url: payment.receiptUrl,
-        square_payment_id: payment.squarePaymentId,
-      }),
+      notifyPaymentReceipt(
+        detail,
+        {
+          amountCents: payment.amountCents,
+          currency: payment.currency,
+          receiptUrl: payment.receiptUrl,
+          source: `Card online (Square payment ${payment.squarePaymentId})`,
+        },
+        // Already confirmed before this payment: it paid off the balance.
+        outcome === "already_confirmed",
+      ),
     );
   }
 
@@ -100,18 +107,58 @@ export async function runPaymentSideEffects(
     tasks.push(notifyBookingConfirmed(detail), addToStaffCalendars(admin, detail));
   }
 
-  tasks.push(
-    syncBookingToBase(detail).then(async (recordId) => {
-      if (recordId && recordId !== detail.booking.lark_record_id) {
-        await admin.from("bookings").update({ lark_record_id: recordId }).eq("id", bookingId);
-      }
-    }),
-  );
+  tasks.push(syncToBase(admin, detail));
+  await settle(bookingId, tasks);
+}
 
+function syncToBase(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
+  return syncBookingToBase(detail).then(async (recordId) => {
+    if (recordId && recordId !== detail.booking.lark_record_id) {
+      await admin.from("bookings").update({ lark_record_id: recordId }).eq("id", detail.booking.id);
+    }
+  });
+}
+
+async function settle(bookingId: string, tasks: Promise<unknown>[]): Promise<void> {
   const results = await Promise.allSettled(tasks);
   for (const r of results) {
     if (r.status === "rejected") console.error("[booking side effect]", bookingId, r.reason);
   }
+}
+
+export type StaffChange =
+  | { kind: "payment"; amountCents: number; method: string; note: string | null; by: string }
+  | { kind: "voided"; amountCents: number; by: string }
+  | { kind: "quote"; by: string };
+
+/**
+ * Lark message and tracking-sheet update after staff change a booking's
+ * money from the admin portal. Best-effort, like the webhook side effects.
+ */
+export async function runStaffChangeSideEffects(
+  admin: SupabaseClient,
+  bookingId: string,
+  change: StaffChange,
+): Promise<void> {
+  const detail = await loadBookingDetail(admin, bookingId);
+  if (!detail) return;
+  const message =
+    change.kind === "payment"
+      ? notifyPaymentReceipt(
+          detail,
+          {
+            amountCents: change.amountCents,
+            currency: detail.booking.currency,
+            receiptUrl: null,
+            source: `${change.method}, marked paid by ${change.by}`,
+            note: change.note,
+          },
+          true,
+        )
+      : change.kind === "voided"
+        ? notifyPaymentVoided(detail, change.amountCents, change.by)
+        : notifyQuoteSet(detail, change.by);
+  await settle(bookingId, [message, syncToBase(admin, detail)]);
 }
 
 async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail): Promise<void> {

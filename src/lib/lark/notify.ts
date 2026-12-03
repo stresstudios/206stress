@@ -1,7 +1,7 @@
 import "server-only";
 import { publicEnv, serverEnv } from "../env";
 import { formatMoney, formatWhen } from "../time";
-import type { Booking, Payment } from "../types";
+import { balanceDueCents, type Booking } from "../types";
 import { larkApi, larkAppConfigured, postCard, type LarkCard } from "./client";
 
 export interface BookingDetail {
@@ -54,10 +54,14 @@ function paidLine(b: BookingDetail["booking"]): string {
   if (b.quote_required) {
     return `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} deposit. **Final price still to be quoted.**`;
   }
-  const balance = Math.max(b.total_cents - b.amount_paid_cents, 0);
+  const balance = b.total_cents - b.amount_paid_cents;
   return (
     `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}` +
-    (balance ? ` (balance due ${formatMoney(balance, b.currency)})` : " (paid in full)")
+    (balance > 0
+      ? ` (balance due ${formatMoney(balance, b.currency)})`
+      : balance < 0
+        ? ` (**overpaid by ${formatMoney(-balance, b.currency)}**, refund the difference)`
+        : " (paid in full)")
   );
 }
 
@@ -83,26 +87,65 @@ export function notifyBookingConfirmed(d: BookingDetail) {
   );
 }
 
-export function notifyPaymentReceipt(d: BookingDetail, payment: Pick<Payment, "amount_cents" | "currency" | "receipt_url" | "square_payment_id">) {
+export interface ReceiptInput {
+  amountCents: number;
+  currency: string;
+  receiptUrl: string | null;
+  /** "Square payment abc123", or "Cash, marked paid by Sam". */
+  source: string;
+  note?: string | null;
+}
+
+/** Posts a payment to the finance channel. `balance` marks money paid after confirmation. */
+export function notifyPaymentReceipt(d: BookingDetail, payment: ReceiptInput, balance = false) {
   const { booking: b } = d;
-  const kind =
-    b.quote_required || (b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents)
+  const kind = balance
+    ? "Balance payment"
+    : b.quote_required || (b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents)
       ? "Deposit"
       : "Payment";
   return postCard(
     "finance",
     card(
       "blue",
-      `${kind} received: ${formatMoney(payment.amount_cents, payment.currency)}`,
+      `${kind} received: ${formatMoney(payment.amountCents, payment.currency)}`,
       [
         `**Client:** ${d.customerName}`,
-        `**Service:** ${d.serviceName}`,
+        `**Service:** ${serviceLabel(d)}`,
         `**Session:** ${formatWhen(b, publicEnv.studioTimezone)}`,
         paidLine(b),
-        `**Square payment:** ${payment.square_payment_id}`,
+        `**Paid by:** ${payment.source}`,
+        ...(payment.note ? [`**Note:** ${payment.note}`] : []),
       ],
-      payment.receipt_url ?? undefined,
+      payment.receiptUrl ?? undefined,
     ),
+  );
+}
+
+/** A payment staff marked by mistake was taken back off the booking. */
+export function notifyPaymentVoided(d: BookingDetail, amountCents: number, by: string) {
+  return postCard(
+    "finance",
+    card("grey", `Payment removed: ${formatMoney(amountCents, d.booking.currency)}`, [
+      `**Client:** ${d.customerName}`,
+      `**Service:** ${serviceLabel(d)}`,
+      paidLine(d.booking),
+      `**Removed by:** ${by}`,
+    ]),
+  );
+}
+
+/** The final price of quote-priced work was set, so a balance is now due. */
+export function notifyQuoteSet(d: BookingDetail, by: string) {
+  return postCard(
+    "finance",
+    card("turquoise", `Quote set: ${formatMoney(d.booking.total_cents, d.booking.currency)}`, [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**Service:** ${serviceLabel(d)}`,
+      paidLine(d.booking),
+      `**Set by:** ${by}`,
+      "The client can now pay the balance from My bookings.",
+    ]),
   );
 }
 
@@ -122,7 +165,7 @@ export function notifyPaymentConflict(d: BookingDetail, squarePaymentId: string,
 export function scheduleCard(title: string, sessions: BookingDetail[]): LarkCard {
   const lines = sessions.length
     ? sessions.map((d) => {
-        const balance = Math.max(d.booking.total_cents - d.booking.amount_paid_cents, 0);
+        const balance = balanceDueCents(d.booking);
         return (
           `**${formatWhen(d.booking, publicEnv.studioTimezone)}**\n` +
           `${serviceLabel(d)} with ${d.customerName}\n` +
@@ -164,7 +207,7 @@ export async function syncBookingToBase(d: BookingDetail): Promise<string | null
     Status: b.quote_required ? `${b.status} (quote needed)` : b.status,
     Total: b.total_cents / 100,
     Paid: b.amount_paid_cents / 100,
-    Balance: Math.max(b.total_cents - b.amount_paid_cents, 0) / 100,
+    Balance: (b.total_cents - b.amount_paid_cents) / 100,
   };
   const base = `/bitable/v1/apps/${bitableAppToken}/tables/${bitableTableId}/records`;
 

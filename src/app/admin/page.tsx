@@ -1,49 +1,283 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, isStaff } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
 import { serviceLabel } from "@/lib/lark/notify";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
-import type { Booking, Profile, Service } from "@/lib/types";
-import { setServiceMaxHours, setUserRole } from "./actions";
+import {
+  balanceDueCents,
+  MANUAL_METHOD_LABEL,
+  type Booking,
+  type Payment,
+  type Profile,
+  type Service,
+} from "@/lib/types";
+import {
+  markBalancePaid,
+  setQuotedPrice,
+  setServiceMaxHours,
+  setUserRole,
+  undoManualPayment,
+} from "./actions";
 
-async function Admin() {
+const NOTICES: Record<string, string> = {
+  paid: "Marked as paid. The finance channel and tracking sheet have been updated.",
+  quoted: "Final price set. The client can now pay the balance from My bookings.",
+  undone: "Payment removed and the balance restored.",
+  already_undone: "That payment had already been removed.",
+  invalid_amount: "Check the amount: it must be more than $0 and no more than what is owed.",
+  nothing_due: "Nothing is owed on that booking any more. It may have just been paid.",
+  quote_pending: "Set the final price before marking the balance paid.",
+  not_payable: "That booking isn't confirmed, so there is no balance to collect.",
+  not_quotable: "That booking already has a final price.",
+  error: "Something went wrong. Nothing was changed; please try again.",
+};
+
+const input = "rounded-md border border-edge bg-field px-2 py-1 text-ink";
+const smallButton =
+  "cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf";
+
+async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/admin");
-  if (user.role !== "admin") redirect("/dashboard");
+  if (!isStaff(user)) redirect("/dashboard");
+  const isAdmin = user.role === "admin";
+  const notice = NOTICES[(await searchParams).notice ?? ""];
 
   const admin = createAdminClient();
-  const [profilesRes, connsRes, bookingsRes, requestsRes, servicesRes] = await Promise.all([
-    admin.from("profiles").select("*").order("role", { ascending: false }).order("email").limit(200),
-    admin.from("staff_calendar_connections").select("staff_id, is_active"),
-    admin
-      .from("bookings")
-      .select("*")
-      .in("status", ["confirmed", "pending_payment"])
-      .gte("ends_at", new Date().toISOString())
-      .order("starts_at")
-      .limit(100),
-    // Paid requests (mixing, mastering, videos, reels) have no slot, so they
-    // never appear in the calendar list above.
-    admin
-      .from("bookings")
-      .select("*")
-      .eq("status", "confirmed")
-      .is("starts_at", null)
-      .order("confirmed_at", { ascending: false })
-      .limit(100),
-    admin.from("services").select("*").eq("pricing", "hourly").order("sort_order"),
-  ]);
+  const [profilesRes, connsRes, bookingsRes, requestsRes, servicesRes, balancesRes, manualRes] =
+    await Promise.all([
+      admin
+        .from("profiles")
+        .select("*")
+        .order("role", { ascending: false })
+        .order("email")
+        .limit(200),
+      admin.from("staff_calendar_connections").select("staff_id, is_active"),
+      admin
+        .from("bookings")
+        .select("*")
+        .in("status", ["confirmed", "pending_payment"])
+        .gte("ends_at", new Date().toISOString())
+        .order("starts_at")
+        .limit(100),
+      // Paid requests (mixing, mastering, videos, reels) have no slot, so they
+      // never appear in the calendar list above.
+      admin
+        .from("bookings")
+        .select("*")
+        .eq("status", "confirmed")
+        .is("starts_at", null)
+        .order("confirmed_at", { ascending: false })
+        .limit(100),
+      admin.from("services").select("*").eq("pricing", "hourly").order("sort_order"),
+      // Anything still owed (or overpaid), plus quotes waiting for a price.
+      admin
+        .from("bookings")
+        .select("*")
+        .in("status", ["confirmed", "completed"])
+        .or("balance_cents.neq.0,quote_required.eq.true")
+        .order("confirmed_at")
+        .limit(200),
+      admin
+        .from("payments")
+        .select("*")
+        .neq("method", "square")
+        .order("created_at", { ascending: false })
+        .limit(20),
+    ]);
   const hourlyServices = (servicesRes.data ?? []) as Service[];
   const profiles = (profilesRes.data ?? []) as Profile[];
-  const linked = new Map((connsRes.data ?? []).map((c) => [c.staff_id as string, c.is_active as boolean]));
+  const linked = new Map(
+    (connsRes.data ?? []).map((c) => [c.staff_id as string, c.is_active as boolean]),
+  );
   const bookings = await loadBookingDetails(admin, (bookingsRes.data ?? []) as Booking[]);
   const requests = await loadBookingDetails(admin, (requestsRes.data ?? []) as Booking[]);
+  const balances = await loadBookingDetails(admin, (balancesRes.data ?? []) as Booking[]);
+  const manual = (manualRes.data ?? []) as Payment[];
+  const { data: manualBookings } = manual.length
+    ? await admin
+        .from("bookings")
+        .select("*")
+        .in("id", [...new Set(manual.map((p) => p.booking_id))])
+    : { data: [] };
+  const manualDetails = new Map(
+    (await loadBookingDetails(admin, (manualBookings ?? []) as Booking[])).map((d) => [
+      d.booking.id,
+      d,
+    ]),
+  );
+  const nameOf = (id: string | null) => {
+    const p = profiles.find((x) => x.id === id);
+    return p?.full_name || p?.email || "staff";
+  };
+  const tz = publicEnv.studioTimezone;
+  const dateFmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
   return (
     <div className="space-y-10">
+      {notice && (
+        <p role="status" className="rounded-md border border-edge px-4 py-3 text-sm text-ink/85">
+          {notice}
+        </p>
+      )}
+
+      <section id="balances" className="space-y-3">
+        <h2 className="font-medium text-ink">Balances due</h2>
+        <p className="text-sm text-bark">
+          Clients can pay these online from My bookings. If they paid you another way, mark it here.
+          Leave the amount blank to mark the whole balance paid.
+        </p>
+        {balances.length === 0 ? (
+          <p className="text-sm text-bark">Nothing owed.</p>
+        ) : (
+          <ul className="divide-y divide-edge rounded-lg border border-edge">
+            {balances.map((d) => {
+              const b = d.booking;
+              const due = balanceDueCents(b);
+              return (
+                <li key={b.id} className="space-y-3 p-4 text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div>
+                      <p className="text-ink">
+                        {serviceLabel(d)} for {d.customerName}
+                      </p>
+                      <p className="text-bark">
+                        {formatWhen(b, tz)} · paid {formatMoney(b.amount_paid_cents, b.currency)}
+                        {b.quote_required
+                          ? " deposit"
+                          : ` of ${formatMoney(b.total_cents, b.currency)}`}
+                      </p>
+                    </div>
+                    <p className="font-semibold text-ink">
+                      {b.quote_required
+                        ? "Quote needed"
+                        : b.balance_cents < 0
+                          ? `Overpaid ${formatMoney(-b.balance_cents, b.currency)}`
+                          : `${formatMoney(due, b.currency)} due`}
+                    </p>
+                  </div>
+
+                  {b.quote_required ? (
+                    <form action={setQuotedPrice} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="bookingId" value={b.id} />
+                      <label className="flex items-center gap-2 text-bark">
+                        <span>Final price $</span>
+                        <input
+                          name="price"
+                          inputMode="decimal"
+                          required
+                          pattern="\d+(\.\d{1,2})?"
+                          placeholder={(b.amount_paid_cents / 100).toFixed(2)}
+                          aria-label={`Final price for ${d.customerName}`}
+                          className={`${input} w-28`}
+                        />
+                      </label>
+                      <button type="submit" className={smallButton}>
+                        Set price
+                      </button>
+                      <span className="text-bark">
+                        Includes the {formatMoney(b.amount_paid_cents, b.currency)} deposit.
+                      </span>
+                    </form>
+                  ) : b.balance_cents < 0 ? (
+                    <p className="text-bark">Refund the difference in the Square Dashboard.</p>
+                  ) : (
+                    <form action={markBalancePaid} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="bookingId" value={b.id} />
+                      <label className="flex items-center gap-2 text-bark">
+                        <span>$</span>
+                        <input
+                          name="amount"
+                          inputMode="decimal"
+                          pattern="\d+(\.\d{1,2})?"
+                          placeholder={(due / 100).toFixed(2)}
+                          aria-label={`Amount received from ${d.customerName}`}
+                          className={`${input} w-24`}
+                        />
+                      </label>
+                      <select
+                        name="method"
+                        defaultValue="cash"
+                        aria-label="How they paid"
+                        className={input}
+                      >
+                        {Object.entries(MANUAL_METHOD_LABEL).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        name="note"
+                        maxLength={200}
+                        placeholder="Note (optional)"
+                        aria-label="Note"
+                        className={`${input} min-w-0 flex-1`}
+                      />
+                      <button type="submit" className={smallButton}>
+                        Mark paid
+                      </button>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-medium text-ink">Marked paid by staff</h2>
+        {manual.length === 0 ? (
+          <p className="text-sm text-bark">No payments recorded by hand yet.</p>
+        ) : (
+          <ul className="divide-y divide-edge rounded-lg border border-edge">
+            {manual.map((p) => {
+              const d = manualDetails.get(p.booking_id);
+              const voided = p.status !== "completed";
+              return (
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+                >
+                  <div className={voided ? "opacity-50" : undefined}>
+                    <p className="text-ink">
+                      <span className={voided ? "line-through" : undefined}>
+                        {formatMoney(p.amount_cents, p.currency)}
+                      </span>{" "}
+                      {p.method !== "square" && MANUAL_METHOD_LABEL[p.method].toLowerCase()} from{" "}
+                      {d?.customerName ?? "a client"}
+                      {d && <span className="text-bark"> · {serviceLabel(d)}</span>}
+                    </p>
+                    <p className="text-bark">
+                      {dateFmt.format(new Date(p.created_at))} by {nameOf(p.recorded_by)}
+                      {p.note && ` · ${p.note}`}
+                      {voided && " · removed"}
+                    </p>
+                  </div>
+                  {isAdmin && !voided && (
+                    <form action={undoManualPayment}>
+                      <input type="hidden" name="paymentId" value={p.id} />
+                      <button type="submit" className={smallButton}>
+                        Undo
+                      </button>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
       <section className="space-y-3">
         <h2 className="font-medium text-ink">Upcoming bookings</h2>
         {bookings.length === 0 ? (
@@ -101,102 +335,115 @@ async function Admin() {
                     ? `${formatMoney(r.booking.amount_paid_cents, r.booking.currency)} deposit paid, quote needed`
                     : `Paid ${formatMoney(r.booking.amount_paid_cents, r.booking.currency)} of ${formatMoney(r.booking.total_cents, r.booking.currency)}`}
                 </p>
-                {r.booking.notes && <p className="whitespace-pre-wrap text-ink/85">{r.booking.notes}</p>}
+                {r.booking.notes && (
+                  <p className="whitespace-pre-wrap text-ink/85">{r.booking.notes}</p>
+                )}
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="font-medium text-ink">Session length limits</h2>
-        <p className="text-sm text-bark">
-          Longest session customers can book online. Leave blank for no limit.
-        </p>
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
-          {hourlyServices.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-              <div>
-                <p className="text-ink">{s.name}</p>
-                <p className="text-bark">
-                  {s.min_hours} hr minimum · {s.max_hours ? `${s.max_hours} hr maximum` : "no maximum"}
-                </p>
-              </div>
-              <form action={setServiceMaxHours} className="flex items-center gap-2">
-                <input type="hidden" name="serviceId" value={s.id} />
-                <label className="flex items-center gap-2 text-bark">
-                  <span>Max hours</span>
-                  <input
-                    type="number"
-                    name="maxHours"
-                    min={s.min_hours}
-                    max={168}
-                    step={1}
-                    defaultValue={s.max_hours ?? ""}
-                    placeholder="No limit"
-                    className="w-24 rounded-md border border-edge bg-field px-2 py-1 text-ink"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf"
+      {isAdmin && (
+        <>
+          <section className="space-y-3">
+            <h2 className="font-medium text-ink">Session length limits</h2>
+            <p className="text-sm text-bark">
+              Longest session customers can book online. Leave blank for no limit.
+            </p>
+            <ul className="divide-y divide-edge rounded-lg border border-edge">
+              {hourlyServices.map((s) => (
+                <li
+                  key={s.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
                 >
-                  Save
-                </button>
-              </form>
-            </li>
-          ))}
-        </ul>
-      </section>
+                  <div>
+                    <p className="text-ink">{s.name}</p>
+                    <p className="text-bark">
+                      {s.min_hours} hr minimum ·{" "}
+                      {s.max_hours ? `${s.max_hours} hr maximum` : "no maximum"}
+                    </p>
+                  </div>
+                  <form action={setServiceMaxHours} className="flex items-center gap-2">
+                    <input type="hidden" name="serviceId" value={s.id} />
+                    <label className="flex items-center gap-2 text-bark">
+                      <span>Max hours</span>
+                      <input
+                        type="number"
+                        name="maxHours"
+                        min={s.min_hours}
+                        max={168}
+                        step={1}
+                        defaultValue={s.max_hours ?? ""}
+                        placeholder="No limit"
+                        className="w-24 rounded-md border border-edge bg-field px-2 py-1 text-ink"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf"
+                    >
+                      Save
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-      <section className="space-y-3">
-        <h2 className="font-medium text-ink">People and roles</h2>
-        <ul className="divide-y divide-edge rounded-lg border border-edge">
-          {profiles.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-              <div>
-                <p className="text-ink">{p.full_name || p.email}</p>
-                <p className="text-bark">
-                  {p.email}
-                  {p.role !== "customer" &&
-                    ` · calendar ${linked.get(p.id) ? "linked" : "not linked"}`}
-                </p>
-              </div>
-              <form action={setUserRole} className="flex items-center gap-2">
-                <input type="hidden" name="userId" value={p.id} />
-                <select
-                  name="role"
-                  defaultValue={p.role}
-                  aria-label={`Role for ${p.full_name || p.email}`}
-                  disabled={p.id === user.id}
-                  className="rounded-md border border-edge bg-field px-2 py-1 text-ink"
+          <section className="space-y-3">
+            <h2 className="font-medium text-ink">People and roles</h2>
+            <ul className="divide-y divide-edge rounded-lg border border-edge">
+              {profiles.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
                 >
-                  <option value="customer">Customer</option>
-                  <option value="employee">Employee</option>
-                  <option value="admin">Admin</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={p.id === user.id}
-                  className="cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Save
-                </button>
-              </form>
-            </li>
-          ))}
-        </ul>
-      </section>
+                  <div>
+                    <p className="text-ink">{p.full_name || p.email}</p>
+                    <p className="text-bark">
+                      {p.email}
+                      {p.role !== "customer" &&
+                        ` · calendar ${linked.get(p.id) ? "linked" : "not linked"}`}
+                    </p>
+                  </div>
+                  <form action={setUserRole} className="flex items-center gap-2">
+                    <input type="hidden" name="userId" value={p.id} />
+                    <select
+                      name="role"
+                      defaultValue={p.role}
+                      aria-label={`Role for ${p.full_name || p.email}`}
+                      disabled={p.id === user.id}
+                      className="rounded-md border border-edge bg-field px-2 py-1 text-ink"
+                    >
+                      <option value="customer">Customer</option>
+                      <option value="employee">Employee</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={p.id === user.id}
+                      className="cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Save
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
     </div>
   );
 }
 
-export default function AdminPage() {
+export default function AdminPage({ searchParams }: PageProps<"/admin">) {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Admin</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
-        <Admin />
+        <Admin searchParams={searchParams} />
       </Suspense>
     </div>
   );

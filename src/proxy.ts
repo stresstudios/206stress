@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Paths that need a session. Role checks happen in the pages and route
 // handlers themselves, against the database; this is only the first gate.
-const PROTECTED = ["/dashboard", "/admin", "/account"];
+const PROTECTED = ["/dashboard", "/admin", "/account", "/pay"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });

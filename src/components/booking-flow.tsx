@@ -2,21 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { maxHoursFor, priceFor, priceLabel } from "@/lib/pricing";
 import { formatMoney, formatRange } from "@/lib/time";
 import type { PaymentOption, Service, ServiceAddon } from "@/lib/types";
-
-interface SquareCard {
-  attach(target: HTMLElement): Promise<void>;
-  tokenize(): Promise<{ status: string; token?: string; errors?: { message: string }[] }>;
-  destroy(): Promise<void>;
-}
-declare global {
-  interface Window {
-    Square?: { payments(appId: string, locationId: string): { card(): Promise<SquareCard> } };
-  }
-}
+import { useSquareCard, type SquareConfig } from "./use-square-card";
 
 interface Slot {
   start: string;
@@ -38,25 +28,7 @@ interface Props {
   timeZone: string;
   minDate: string;
   maxDate: string;
-  square: { applicationId: string; locationId: string; environment: "sandbox" | "production" };
-}
-
-let squareScript: Promise<void> | null = null;
-function loadSquare(environment: Props["square"]["environment"]): Promise<void> {
-  squareScript ??= new Promise<void>((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src =
-      environment === "production"
-        ? "https://web.squarecdn.com/v1/square.js"
-        : "https://sandbox.web.squarecdn.com/v1/square.js";
-    s.onload = () => resolve();
-    s.onerror = () => {
-      squareScript = null;
-      reject(new Error("Could not load the payment form"));
-    };
-    document.head.appendChild(s);
-  });
-  return squareScript;
+  square: SquareConfig;
 }
 
 /** Request-type services need a brief; this matches the server's minimum. */
@@ -171,42 +143,16 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
     }
   }
 
-  // Mount Square's hosted card fields once a hold exists. Card details go
-  // from the iframe straight to Square; this page only ever sees a token.
-  const cardRef = useRef<SquareCard | null>(null);
-  const cardEl = useRef<HTMLDivElement>(null);
-  const [cardReady, setCardReady] = useState(false);
-  useEffect(() => {
-    if (phase !== "pay") return;
-    let cancelled = false;
-    (async () => {
-      try {
-        await loadSquare(square.environment);
-        const card = await window.Square!.payments(square.applicationId, square.locationId).card();
-        if (cancelled || !cardEl.current) return void card.destroy();
-        await card.attach(cardEl.current);
-        cardRef.current = card;
-        setCardReady(true);
-      } catch {
-        if (!cancelled) setError("Could not load the payment form. Refresh and try again.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-      cardRef.current?.destroy().catch(() => undefined);
-      cardRef.current = null;
-      setCardReady(false);
-    };
-  }, [phase, square.applicationId, square.locationId, square.environment]);
+  const { cardEl, cardReady, loadError, tokenize } = useSquareCard(phase === "pay", square);
 
   async function pay() {
-    if (!hold || !cardRef.current) return;
+    if (!hold || !cardReady) return;
     setBusy(true);
     setError(null);
     try {
-      const token = await cardRef.current.tokenize();
-      if (token.status !== "OK" || !token.token) {
-        setError(token.errors?.[0]?.message ?? "Check your card details and try again.");
+      const token = await tokenize();
+      if ("error" in token) {
+        setError(token.error);
         return;
       }
       const res = await fetch("/api/payments", {
@@ -316,9 +262,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
           {when && <p className="mt-1 text-xs text-bark">This time is held for you for 15 minutes.</p>}
         </div>
         <div ref={cardEl} className="min-h-[90px]" />
-        {error && (
+        {(error || loadError) && (
           <p role="alert" className="text-sm text-red-400">
-            {error}
+            {error || loadError}
           </p>
         )}
         <button type="button" onClick={pay} disabled={busy || !cardReady} className={button}>

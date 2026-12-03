@@ -29,7 +29,7 @@ async function AccountNav() {
       <Link href="/dashboard" className="hover:text-ink">
         {isStaff(user) ? "Dashboard" : "My bookings"}
       </Link>
-      {user.role === "admin" && (
+      {isStaff(user) && (
         <Link href="/admin" className="hover:text-ink">
           Admin
         </Link>

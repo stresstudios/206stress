@@ -2,11 +2,15 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { publicEnv, serverEnv } from "../env";
 
 /** Acts as the signed-in user; row level security applies. */
 export async function createClient() {
   const cookieStore = await cookies();
+  // supabase-js reads the clock to check session expiry, which Next refuses
+  // during prerendering. A user's session only exists at request time.
+  await connection();
   return createServerClient(publicEnv.supabaseUrl, publicEnv.supabaseKey, {
     cookies: {
       getAll: () => cookieStore.getAll(),

@@ -2,6 +2,15 @@ export type UserRole = "customer" | "employee" | "admin";
 export type BookingStatus = "pending_payment" | "confirmed" | "completed" | "cancelled" | "expired";
 export type PaymentOption = "deposit" | "full";
 export type PaymentStatus = "pending" | "completed" | "failed" | "cancelled";
+/** How money arrived: online through Square, or recorded by staff. */
+export type PaymentMethod = "square" | "cash" | "card_in_person" | "transfer" | "other";
+
+export const MANUAL_METHOD_LABEL: Record<Exclude<PaymentMethod, "square">, string> = {
+  cash: "Cash",
+  card_in_person: "Card at the studio",
+  transfer: "Bank transfer / app",
+  other: "Other",
+};
 
 export interface Profile {
   id: string;
@@ -64,6 +73,8 @@ export interface Booking {
   total_cents: number;
   deposit_cents: number;
   amount_paid_cents: number;
+  /** total_cents - amount_paid_cents, kept by Postgres. */
+  balance_cents: number;
   currency: string;
   hold_expires_at: string | null;
   notes: string | null;
@@ -75,11 +86,16 @@ export interface Booking {
 export interface Payment {
   id: string;
   booking_id: string;
-  square_payment_id: string;
+  /** Null for payments recorded by staff. */
+  square_payment_id: string | null;
   amount_cents: number;
   currency: string;
   status: PaymentStatus;
+  method: PaymentMethod;
+  recorded_by: string | null;
+  note: string | null;
   receipt_url: string | null;
+  created_at: string;
 }
 
 export interface CalendarConnection {
@@ -98,4 +114,19 @@ export function amountRequiredCents(
   b: Pick<Booking, "payment_option" | "deposit_cents" | "total_cents">,
 ): number {
   return b.payment_option === "deposit" ? b.deposit_cents : b.total_cents;
+}
+
+type BalanceFields = Pick<Booking, "status" | "quote_required" | "total_cents" | "amount_paid_cents">;
+
+/**
+ * What is still owed. Zero while a quote is pending, because the final price
+ * is not known yet.
+ */
+export function balanceDueCents(b: BalanceFields): number {
+  return b.quote_required ? 0 : Math.max(b.total_cents - b.amount_paid_cents, 0);
+}
+
+/** A confirmed booking with something left to pay can be paid off online. */
+export function canPayBalance(b: BalanceFields): boolean {
+  return (b.status === "confirmed" || b.status === "completed") && balanceDueCents(b) > 0;
 }

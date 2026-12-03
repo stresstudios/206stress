@@ -7,7 +7,7 @@ import { serviceLabel } from "@/lib/lark/notify";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
-import type { Booking, Service } from "@/lib/types";
+import { balanceDueCents, canPayBalance, type Booking, type Service } from "@/lib/types";
 
 const CALENDAR_MESSAGES: Record<string, string> = {
   linked: "Google Calendar linked.",
@@ -95,8 +95,8 @@ async function StaffSessions({ user }: { user: SessionUser }) {
               </p>
               <p className="text-bark">
                 {serviceLabel(s)} with {s.customerName}
-                {s.booking.total_cents > s.booking.amount_paid_cents &&
-                  ` · balance due ${formatMoney(s.booking.total_cents - s.booking.amount_paid_cents, s.booking.currency)}`}
+                {balanceDueCents(s.booking) > 0 &&
+                  ` · balance due ${formatMoney(balanceDueCents(s.booking), s.booking.currency)}`}
               </p>
               {s.booking.notes && <p className="mt-1 text-bark">{s.booking.notes}</p>}
             </li>
@@ -144,7 +144,17 @@ async function CustomerBookings() {
                     : `paid ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`}
                 </p>
               </div>
-              <span className="text-ink/85">{STATUS_LABEL[b.status]}</span>
+              <div className="flex items-center gap-3">
+                <span className="text-ink/85">{STATUS_LABEL[b.status]}</span>
+                {canPayBalance(b) && (
+                  <Link
+                    href={`/pay/${b.id}`}
+                    className="rounded-md bg-forest px-3 py-1.5 font-medium text-white hover:bg-forest-deep"
+                  >
+                    Pay {formatMoney(balanceDueCents(b), b.currency)} balance
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ul>

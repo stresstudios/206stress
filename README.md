@@ -91,6 +91,32 @@ price in `booking_addons`, and add-ons appear in Lark messages, the tracking
 sheet and calendar events. Overtime and extra photo edits are still listed
 for customers but charged on the day.
 
+## Balances
+
+Whatever is left after the deposit (the rest of a session, mastering once the
+final master is done, a quoted price) can be settled two ways:
+
+- **Online.** A confirmed booking with money owed shows a "Pay balance"
+  button under My bookings, leading to `/pay/{booking id}`. The charge goes
+  through `POST /api/payments` like a deposit, and the amount paid only moves
+  when Square's signed webhook arrives. The route refuses to charge if the
+  balance changed since the page loaded, or if another card payment for the
+  booking is still waiting on its webhook, so a balance cannot be charged
+  twice by accident.
+- **Marked paid by staff.** Employees and admins see "Balances due" on
+  `/admin`. If a client paid cash, by card at the studio or by transfer,
+  staff enter the amount (blank means the whole balance), how it was paid and
+  an optional note, then press "Mark paid". These rows are stored in
+  `payments` with the staff member's id. Admins can undo one entered by
+  mistake; online card payments are refunded in Square instead.
+
+For quote-priced work (mixing, reels), staff first set the final price on the
+same list. The deposit counts towards it, and the rest becomes the balance.
+Every change posts to the Lark finance channel and updates the tracking
+sheet. If a client pays online at the same moment staff mark it paid, the
+booking shows as overpaid on `/admin` and in Lark so the difference can be
+refunded.
+
 ## Sign-in
 
 Passkeys (Supabase Auth's WebAuthn support) are the sign-in method. Email is
@@ -103,7 +129,7 @@ user creates a passkey. There are no passwords.
 ```
 supabase/migrations/        schema, RLS policies, booking/payment functions
 supabase/seed.sql           2026 price list and the rush add-on
-src/proxy.ts                session refresh + sign-in gate (/dashboard, /admin)
+src/proxy.ts                session refresh + sign-in gate (/dashboard, /admin, /pay)
 src/lib/
   auth.ts                   session user, role guards
   availability/intervals.ts pure interval maths (merge, consolidate, slots)
@@ -116,13 +142,13 @@ src/lib/
 src/app/
   api/availability          GET   public slot list
   api/bookings              POST  place a hold; GET /:id for status
-  api/payments              POST  charge a card token
+  api/payments              POST  charge a card token (deposit or balance)
   api/webhooks/square       POST  payment confirmation
   api/webhooks/lark         POST  Lark event subscription ("schedule" command)
   api/google/oauth/*        staff calendar linking
   api/cron/reminders        GET   daily schedule post + hold clean-up
-  book, dashboard, admin, login, account/passkey
-tests/                      availability, pricing, time-zone and webhook tests
+  book, dashboard, admin, pay/[id], login, account/passkey
+tests/                      availability, pricing, balance, time-zone and webhook tests
 ```
 
 ## Roles
@@ -130,8 +156,8 @@ tests/                      availability, pricing, time-zone and webhook tests
 | Role       | Can                                                                 |
 | ---------- | ------------------------------------------------------------------- |
 | `customer` | Book and pay, see their own bookings and payments                    |
-| `employee` | Also: link a Google Calendar, see all bookings and their own sessions |
-| `admin`    | Also: change roles, set session length limits, edit services and staff assignments |
+| `employee` | Also: link a Google Calendar, see all bookings and their own sessions, mark balances paid and set quoted prices on `/admin` |
+| `admin`    | Also: undo a payment marked by mistake, change roles, set session length limits, edit services and staff assignments |
 
 Roles live in `profiles.role` and are enforced twice: by row level security in
 Postgres, and by `requireRole()` in every route handler. New sign-ups are
@@ -150,7 +176,7 @@ column-privilege level; role changes go through the admin page.
    cp .env.example .env.local
    ```
 
-2. **Supabase.** Create a project, run both files in `supabase/migrations/`
+2. **Supabase.** Create a project, run every file in `supabase/migrations/`
    in order (SQL editor or `supabase db push`), then run `supabase/seed.sql`.
    Add `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
    Under Authentication > Passkeys, enable passkey authentication and set the
@@ -220,9 +246,11 @@ and that URL is registered in the Square sandbox (set `APP_URL` to match).
 
 - Cancellation, rescheduling and refunds (bookings can be cancelled in SQL;
   refunds are issued in the Square Dashboard).
-- Collecting the remaining balance (including mastering's balance after the
-  final master), a quoted final price, or on-the-day extras online.
-- Marking a request as quoted, scheduled or completed (edit the row).
+- Charging on-the-day extras (overtime, extra photos) online: add them to the
+  booking total in SQL, or take them in person and mark them paid.
+- Telling the client their quote or balance is ready (no client emails yet;
+  they see it under My bookings).
+- Marking a request as scheduled or completed (edit the row).
 - Client-facing email confirmations (Square emails its own receipt).
 - An admin UI for prices, add-ons and staff assignments (edit the tables;
   session length limits already have one).
