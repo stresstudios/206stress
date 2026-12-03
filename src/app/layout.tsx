@@ -29,6 +29,9 @@ async function AccountNav() {
       <Link href="/dashboard" className="hover:text-ink">
         {isStaff(user) ? "Dashboard" : "My bookings"}
       </Link>
+      <Link href="/account" className="hover:text-ink">
+        Account
+      </Link>
       {isStaff(user) && (
         <Link href="/admin" className="hover:text-ink">
           Admin

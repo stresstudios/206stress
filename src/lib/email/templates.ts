@@ -1,0 +1,188 @@
+import { formatMoney } from "../time";
+
+/** What every customer email needs to know about a booking. */
+export interface EmailBooking {
+  customerName: string;
+  /** "Tracking Session + Rush mix and master" */
+  service: string;
+  /** Formatted session time, or null for work with no slot (mixing, mastering). */
+  when: string | null;
+  totalCents: number;
+  paidCents: number;
+  currency: string;
+  /** True while the final price is still to be quoted. */
+  quoteRequired: boolean;
+  /** Where the client pays the balance. */
+  payUrl: string;
+  /** Their bookings list. */
+  bookingsUrl: string;
+}
+
+export interface Email {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const money = (b: EmailBooking, cents: number) => formatMoney(cents, b.currency);
+const balanceOf = (b: EmailBooking) => (b.quoteRequired ? 0 : Math.max(b.totalCents - b.paidCents, 0));
+const firstName = (b: EmailBooking) => b.customerName.split(/\s+/)[0] || "there";
+
+interface Section {
+  /** Plain paragraphs, escaped on output. */
+  lines: string[];
+  /** Label/value rows for the summary table. */
+  rows: [string, string][];
+  button?: { label: string; url: string };
+}
+
+/** One layout for every email: white page, black text, studio green button. */
+function render(subject: string, b: EmailBooking, { lines, rows, button }: Section): Email {
+  const html = `<!doctype html>
+<html><body style="margin:0;background:#ffffff;color:#0a0a0a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
+<tr><td style="font-weight:700;letter-spacing:.06em;color:#1f5225;padding-bottom:24px">STRESS STUDIOS</td></tr>
+<tr><td style="font-size:15px;line-height:1.55">
+<p style="margin:0 0 16px">Hi ${esc(firstName(b))},</p>
+${lines.map((l) => `<p style="margin:0 0 16px">${esc(l)}</p>`).join("\n")}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;border-top:1px solid #3d2c1e;border-bottom:1px solid #3d2c1e">
+${rows
+  .map(
+    ([k, v]) =>
+      `<tr><td style="padding:8px 0;color:#7a5c3e">${esc(k)}</td><td align="right" style="padding:8px 0;font-weight:600">${esc(v)}</td></tr>`,
+  )
+  .join("\n")}
+</table>
+${
+  button
+    ? `<p style="margin:0 0 24px"><a href="${esc(button.url)}" style="display:inline-block;background:#1f5225;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:6px">${esc(button.label)}</a></p>`
+    : ""
+}
+<p style="margin:0;color:#7a5c3e;font-size:13px">Questions? Just reply to this email.<br>Stress Studios, LLC</p>
+</td></tr></table></td></tr></table></body></html>`;
+
+  const text = [
+    `Hi ${firstName(b)},`,
+    "",
+    ...lines.flatMap((l) => [l, ""]),
+    ...rows.map(([k, v]) => `${k}: ${v}`),
+    "",
+    ...(button ? [`${button.label}: ${button.url}`, ""] : []),
+    "Questions? Just reply to this email.",
+    "Stress Studios, LLC",
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+function summaryRows(b: EmailBooking): [string, string][] {
+  const rows: [string, string][] = [["Service", b.service]];
+  if (b.when) rows.push(["When", b.when]);
+  if (b.quoteRequired) {
+    rows.push(["Deposit paid", money(b, b.paidCents)], ["Final price", "Quote to follow"]);
+  } else {
+    rows.push(["Total", money(b, b.totalCents)], ["Paid", money(b, b.paidCents)]);
+    rows.push(["Balance", balanceOf(b) ? money(b, balanceOf(b)) : "Paid in full"]);
+  }
+  return rows;
+}
+
+/** Sent once, when Square confirms the first payment. */
+export function bookingConfirmedEmail(b: EmailBooking): Email {
+  const balance = balanceOf(b);
+  const lines = b.when
+    ? [`You're booked. We'll see you ${b.when}.`]
+    : ["We've got your request and your payment. We'll be in touch to arrange the details."];
+  if (b.quoteRequired) {
+    lines.push(
+      "Your deposit counts toward the final price. We'll email your quote before any work starts.",
+    );
+  } else if (balance) {
+    lines.push(
+      b.when
+        ? `The remaining ${money(b, balance)} is due by your session. You can pay it online any time from your bookings.`
+        : `The remaining ${money(b, balance)} is due once the work is delivered. We'll email you when it's ready.`,
+    );
+  }
+  return render(
+    b.when ? `You're booked: ${b.service}` : `Request received: ${b.service}`,
+    b,
+    { lines, rows: summaryRows(b), button: { label: "View my bookings", url: b.bookingsUrl } },
+  );
+}
+
+/** A payment after the first one: a balance paid online or marked paid by staff. */
+export function paymentReceiptEmail(
+  b: EmailBooking,
+  amountCents: number,
+  how: string,
+  receiptUrl: string | null,
+): Email {
+  const balance = balanceOf(b);
+  return render(`Payment received: ${money(b, amountCents)}`, b, {
+    lines: [
+      `Thanks, we received ${money(b, amountCents)} (${how}).`,
+      balance ? `${money(b, balance)} is still to pay.` : "You're all paid up.",
+    ],
+    rows: summaryRows(b),
+    button: receiptUrl
+      ? { label: "View your receipt", url: receiptUrl }
+      : balance
+        ? { label: `Pay ${money(b, balance)}`, url: b.payUrl }
+        : undefined,
+  });
+}
+
+/** Staff set the final price on quote-priced work. */
+export function quoteReadyEmail(b: EmailBooking): Email {
+  const balance = balanceOf(b);
+  return render(`Your quote is ready: ${b.service}`, b, {
+    lines: [
+      `Your quote for ${b.service} is ${money(b, b.totalCents)}.`,
+      balance
+        ? `Your ${money(b, b.paidCents)} deposit counts toward it, so ${money(b, balance)} is left to pay.`
+        : `Your ${money(b, b.paidCents)} deposit covers it in full. Nothing else to pay.`,
+    ],
+    rows: [
+      ["Service", b.service],
+      ["Quote", money(b, b.totalCents)],
+      ["Deposit paid", `-${money(b, b.paidCents)}`],
+      ["Remaining balance", money(b, balance)],
+    ],
+    button: balance ? { label: `Pay ${money(b, balance)}`, url: b.payUrl } : undefined,
+  });
+}
+
+/** Staff ask for the balance, e.g. when a final master is delivered. */
+export function balanceRequestEmail(b: EmailBooking): Email {
+  const balance = balanceOf(b);
+  return render(`Your balance is ready to pay: ${money(b, balance)}`, b, {
+    lines: [
+      b.when
+        ? `Here's the remaining balance for your ${b.service} session.`
+        : `Your ${b.service} is done. Here's the remaining balance.`,
+      `You can pay ${money(b, balance)} securely online.`,
+    ],
+    rows: summaryRows(b),
+    button: { label: `Pay ${money(b, balance)}`, url: b.payUrl },
+  });
+}
+
+/** The day before a session. */
+export function sessionReminderEmail(b: EmailBooking): Email {
+  const balance = balanceOf(b);
+  return render(`Reminder: ${b.service} ${b.when ?? ""}`.trim(), b, {
+    lines: [
+      `Just a reminder that your ${b.service} session is ${b.when}.`,
+      balance
+        ? `${money(b, balance)} is due by your session. Pay online ahead of time to skip it on the day.`
+        : "You're all paid up. See you soon.",
+    ],
+    rows: summaryRows(b),
+    button: balance ? { label: `Pay ${money(b, balance)}`, url: b.payUrl } : undefined,
+  });
+}

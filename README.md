@@ -117,12 +117,49 @@ sheet. If a client pays online at the same moment staff mark it paid, the
 booking shows as overpaid on `/admin` and in Lark so the difference can be
 refunded.
 
-## Sign-in
+## Sign-in and accounts
 
-Passkeys (Supabase Auth's WebAuthn support) are the sign-in method. Email is
-used only to prove a new account's address, or to recover an account whose
-passkey was lost: the emailed link lands on `/account/passkey`, where the
-user creates a passkey. There are no passwords.
+Passkeys (Supabase Auth's WebAuthn support) are the sign-in method; there are
+no passwords. To create an account, or to get into one from a device without
+its passkey, the customer first proves who they are:
+
+1. **Phone number (default).** Supabase texts a 6-digit code.
+2. **Email (fallback).** Supabase emails a one-time link.
+
+Both land on `/account/passkey`, which asks new accounts for their name and
+a contact email (where receipts and quotes go), then creates a passkey.
+`/account` is where customers later edit their details and add or remove
+passkeys. A phone number used to sign up is the account's identity and can't
+be edited there.
+
+## Customer emails
+
+Sent through [Resend](https://resend.com) when `RESEND_API_KEY` and
+`EMAIL_FROM` are set (otherwise skipped and logged), to the email on the
+customer's profile:
+
+| Email | Sent when |
+| --- | --- |
+| Booking confirmed / request received | Square confirms the first payment |
+| Payment received | A balance is paid online, or staff mark a payment |
+| Your quote is ready | Staff set the final price; shows quote − deposit = balance, with a pay link |
+| Your balance is ready to pay | Staff press "Email … a payment request" on `/admin` (e.g. when a final master is delivered) |
+| Session reminder | The day before a session, from the daily job |
+
+Each email is recorded in `notification_log` before it is sent, so retries
+never send it twice. Square also emails its own card receipt for every
+online payment. The site does not use Square Invoices; the quote and payment
+request emails, with their pay links, take that role.
+
+## Discord
+
+Set `DISCORD_WEBHOOK_URL` (Discord: channel settings > Integrations >
+Webhooks > New Webhook > Copy Webhook URL) to get a message for every new
+booking or request: client name, email / phone, session type, requested
+date and time, notes, and what was paid. It is posted from the server once
+Square confirms payment, so abandoned checkouts don't appear. The URL is read
+only on the server and never sent to the browser. Mentions are switched off,
+so "@everyone" in a client's notes can't ping the server.
 
 ## Project layout
 
@@ -138,6 +175,9 @@ src/lib/
   square.ts                 CreatePayment, webhook signature check
   lark/                     bot webhooks, Open API client, cards, Base sync
   bookings.ts               post-payment side effects
+  email/                    Resend sender, customer email templates
+  discord.ts                new-booking webhook (server only)
+  phone.ts                  phone number normalising and display
   crypto.ts                 AES-256-GCM token encryption, signed OAuth state
 src/app/
   api/availability          GET   public slot list
@@ -147,7 +187,7 @@ src/app/
   api/webhooks/lark         POST  Lark event subscription ("schedule" command)
   api/google/oauth/*        staff calendar linking
   api/cron/reminders        GET   daily schedule post + hold clean-up
-  book, dashboard, admin, pay/[id], login, account/passkey
+  book, dashboard, admin, pay/[id], login, account, account/passkey
 tests/                      availability, pricing, balance, time-zone and webhook tests
 ```
 
@@ -157,7 +197,7 @@ tests/                      availability, pricing, balance, time-zone and webhoo
 | ---------- | ------------------------------------------------------------------- |
 | `customer` | Book and pay, see their own bookings and payments                    |
 | `employee` | Also: link a Google Calendar, see all bookings and their own sessions, mark balances paid and set quoted prices on `/admin` |
-| `admin`    | Also: undo a payment marked by mistake, change roles, set session length limits, edit services and staff assignments |
+| `admin`    | Also: undo a payment marked by mistake, add and remove team members, set session length limits, edit services and staff assignments |
 
 Roles live in `profiles.role` and are enforced twice: by row level security in
 Postgres, and by `requireRole()` in every route handler. New sign-ups are
@@ -179,6 +219,9 @@ column-privilege level; role changes go through the admin page.
 2. **Supabase.** Create a project, run every file in `supabase/migrations/`
    in order (SQL editor or `supabase db push`), then run `supabase/seed.sql`.
    Add `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
+   Under Authentication > Sign In / Providers, enable **Phone** and connect
+   an SMS provider (Twilio, MessageBird, Vonage or Textlocal); phone sign-up
+   needs it.
    Under Authentication > Passkeys, enable passkey authentication and set the
    Relying Party ID to the site's bare domain (for example
    `stressstudios.com`) and the origin to `APP_URL`. Choose the domain before
@@ -190,7 +233,9 @@ column-privilege level; role changes go through the admin page.
    update public.profiles set role = 'admin' where email = 'you@example.com';
    ```
 
-   Promote engineers to `employee` from `/admin`, and assign them to
+   Engineers sign up on the site, then you add them under Team on `/admin`
+   by the email or phone they used. (The admin page lists only the team;
+   customers appear there only through their bookings.) Assign them to
    services in `service_staff` (see the comment in `seed.sql`).
 
 4. **Google.** In Google Cloud, enable the Calendar API and create an OAuth
@@ -216,8 +261,13 @@ column-privilege level; role changes go through the admin page.
      URL `{APP_URL}/api/webhooks/lark`; mention the bot with "schedule" or
      "schedule tomorrow".
 
-7. **Reminders.** `vercel.json` calls `/api/cron/reminders` daily at 01:00
-   UTC, posting the next day's sessions. Any scheduler works: send
+7. **Emails and Discord.** Create a Resend account, verify your domain, and
+   set `RESEND_API_KEY` and `EMAIL_FROM`. Put the Discord webhook URL in
+   `DISCORD_WEBHOOK_URL`. Locally these go in `.env.local`; on Vercel, in
+   Project Settings > Environment Variables (then redeploy).
+
+8. **Reminders.** `vercel.json` calls `/api/cron/reminders` daily at 01:00
+   UTC, posting the next day's sessions to Lark and emailing each client. Any scheduler works: send
    `Authorization: Bearer $CRON_SECRET`.
 
 ## Development
@@ -248,8 +298,8 @@ and that URL is registered in the Square sandbox (set `APP_URL` to match).
   refunds are issued in the Square Dashboard).
 - Charging on-the-day extras (overtime, extra photos) online: add them to the
   booking total in SQL, or take them in person and mark them paid.
-- Telling the client their quote or balance is ready (no client emails yet;
-  they see it under My bookings).
+- Text-message notifications (emails only; customers who signed up by
+  phone are asked for an email address).
 - Marking a request as scheduled or completed (edit the row).
 - Client-facing email confirmations (Square emails its own receipt).
 - An admin UI for prices, add-ons and staff assignments (edit the tables;

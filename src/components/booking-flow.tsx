@@ -263,7 +263,7 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         </div>
         <div ref={cardEl} className="min-h-[90px]" />
         {(error || loadError) && (
-          <p role="alert" className="text-sm text-red-400">
+          <p role="alert" className="text-sm text-red-700">
             {error || loadError}
           </p>
         )}
@@ -364,7 +364,7 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
                 min={minDate}
                 max={maxDate}
                 onChange={(e) => e.target.value && pick(() => setDate(e.target.value))}
-                className={`${field} [color-scheme:dark]`}
+                className={`${field} [color-scheme:light]`}
               />
             </label>
           </div>
@@ -380,7 +380,7 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
             {slots === null ? (
               <p className="text-sm text-bark">Checking the team&apos;s calendars…</p>
             ) : slotsError ? (
-              <p role="alert" className="text-sm text-red-400">
+              <p role="alert" className="text-sm text-red-700">
                 {slotsError}
               </p>
             ) : slots.length === 0 ? (
@@ -502,7 +502,7 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
           </label>
 
           {error && (
-            <p role="alert" className="text-sm text-red-400">
+            <p role="alert" className="text-sm text-red-700">
               {error}
             </p>
           )}
@@ -518,7 +518,7 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         </section>
       )}
       {!ready && error && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-red-700">
           {error}
         </p>
       )}

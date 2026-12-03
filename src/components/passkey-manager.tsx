@@ -19,7 +19,7 @@ const day = (iso: string) =>
  * Where a signed-in user creates and removes passkeys. New accounts land
  * here from their emailed link, so the first thing they do is create one.
  */
-export function PasskeyManager() {
+export function PasskeyManager({ showContinue = true }: { showContinue?: boolean }) {
   const params = useSearchParams();
   const nextParam = params.get("next") ?? "/dashboard";
   const next = /^\/(?!\/)/.test(nextParam) ? nextParam : "/dashboard";
@@ -104,7 +104,7 @@ export function PasskeyManager() {
                   onClick={() => remove(p.id)}
                   disabled={busy || passkeys.length === 1}
                   title={passkeys.length === 1 ? "Add another passkey before removing your only one" : undefined}
-                  className="cursor-pointer text-bark underline hover:text-red-400 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-40"
+                  className="cursor-pointer text-bark underline hover:text-red-700 disabled:cursor-not-allowed disabled:no-underline disabled:opacity-40"
                 >
                   Remove<span className="sr-only"> {p.friendly_name || "passkey"}</span>
                 </button>
@@ -126,12 +126,13 @@ export function PasskeyManager() {
           {busy ? "Working…" : hasPasskey ? "Add another passkey" : "Create a passkey"}
         </button>
         {error && (
-          <p role="alert" className="text-sm text-red-400">
+          <p role="alert" className="text-sm text-red-700">
             {error}
           </p>
         )}
       </div>
 
+      {showContinue && (
       <Link
         href={next}
         className={
@@ -142,6 +143,7 @@ export function PasskeyManager() {
       >
         {hasPasskey ? "Continue" : "Not now"}
       </Link>
+      )}
     </div>
   );
 }

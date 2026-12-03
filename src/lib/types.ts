@@ -79,6 +79,10 @@ export interface Booking {
   hold_expires_at: string | null;
   notes: string | null;
   confirmed_at: string | null;
+  /** When staff set the final price on quote-priced work. */
+  quoted_at: string | null;
+  /** When staff last emailed the client a payment request. */
+  balance_requested_at: string | null;
   lark_record_id: string | null;
   created_at: string;
 }

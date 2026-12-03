@@ -5,9 +5,11 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
-import { runStaffChangeSideEffects, type StaffChange } from "@/lib/bookings";
+import { runStaffChangeSideEffects, sendBalanceRequest, type StaffChange } from "@/lib/bookings";
+import { emailConfigured } from "@/lib/email/send";
+import { normalizePhone } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/server";
-import { MANUAL_METHOD_LABEL } from "@/lib/types";
+import { canPayBalance, MANUAL_METHOD_LABEL, type Booking } from "@/lib/types";
 
 const Input = z.object({
   userId: z.uuid(),
@@ -68,6 +70,41 @@ export async function setUserRole(formData: FormData): Promise<void> {
   const { error } = await createAdminClient().from("profiles").update({ role }).eq("id", userId);
   if (error) throw new Error(error.message);
   revalidatePath("/admin");
+  redirect(`/admin?notice=${role === "customer" ? "removed" : "role_saved"}#team`);
+}
+
+const TeamInput = z.object({
+  who: z.string().trim().min(3).max(200),
+  role: z.enum(["employee", "admin"]),
+});
+
+/**
+ * Adds someone to the team by the email or phone number they signed up
+ * with. They must have an account already; customers are never listed on
+ * the admin page, so this is how a new employee gets promoted.
+ */
+export async function addTeamMember(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const parsed = TeamInput.safeParse({ who: formData.get("who"), role: formData.get("role") });
+  if (!parsed.success) redirect("/admin?notice=team_not_found#team");
+  const { who, role } = parsed.data;
+
+  const admin = createAdminClient();
+  const phone = who.includes("@") ? null : normalizePhone(who);
+  const query = admin.from("profiles").select("id, role").limit(2);
+  const { data: matches, error } = who.includes("@")
+    ? await query.ilike("email", who.replace(/[%_\\]/g, "\\$&"))
+    : phone
+      ? await query.eq("phone", phone)
+      : { data: [], error: null };
+  if (error) throw new Error(error.message);
+  if (matches?.length !== 1) redirect("/admin?notice=team_not_found#team");
+
+  const { error: updErr } = await admin.from("profiles").update({ role }).eq("id", matches[0].id);
+  if (updErr) throw new Error(updErr.message);
+  revalidatePath("/admin");
+  redirect("/admin?notice=team_added#team");
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +131,8 @@ const VoidInput = z.object({ paymentId: z.uuid() });
 
 /** Errors from the SQL functions that staff can act on. */
 const KNOWN_ERRORS = new Set([
+  "email_off",
+  "email_failed",
   "not_payable",
   "quote_pending",
   "nothing_due",
@@ -149,11 +188,12 @@ export async function markBalancePaid(formData: FormData): Promise<void> {
       p_amount_cents: amount === "" ? null : amount,
       p_note: note || null,
     })
-    .single<{ amount_cents: number }>();
+    .single<{ id: string; amount_cents: number }>();
   if (error || !data) fail(error?.message ?? "error");
 
   done(bookingId, "paid", {
     kind: "payment",
+    paymentId: data.id,
     amountCents: data.amount_cents,
     method: MANUAL_METHOD_LABEL[method],
     note: note || null,
@@ -205,4 +245,32 @@ export async function undoManualPayment(formData: FormData): Promise<void> {
     amountCents: payment.amount_cents as number,
     by: nameOf(actor),
   });
+}
+
+/**
+ * Emails the client a link to pay what they owe, e.g. once a final master is
+ * delivered. Can be sent again later as a reminder.
+ */
+export async function requestBalance(formData: FormData): Promise<void> {
+  await requireStaffAction();
+  const bookingId = z.uuid().safeParse(formData.get("bookingId"));
+  if (!bookingId.success) fail("error");
+
+  const admin = createAdminClient();
+  const { data } = await admin.from("bookings").select("*").eq("id", bookingId.data).maybeSingle();
+  if (!data || !canPayBalance(data as Booking)) fail("nothing_due");
+  if (!emailConfigured()) fail("email_off");
+
+  const requestedAt = new Date().toISOString();
+  let sent = false;
+  try {
+    sent = await sendBalanceRequest(admin, bookingId.data, requestedAt);
+  } catch (err) {
+    console.error("[admin] balance request email failed", err);
+  }
+  if (!sent) fail("email_failed");
+
+  await admin.from("bookings").update({ balance_requested_at: requestedAt }).eq("id", bookingId.data);
+  revalidatePath("/admin");
+  redirect("/admin?notice=requested#balances");
 }

@@ -1,5 +1,13 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { notifyDiscordBooking } from "./discord";
+import { emailCustomer } from "./email/customer";
+import {
+  balanceRequestEmail,
+  bookingConfirmedEmail,
+  paymentReceiptEmail,
+  quoteReadyEmail,
+} from "./email/templates";
 import { createSessionEvent } from "./google/calendar";
 import {
   notifyBookingConfirmed,
@@ -104,7 +112,23 @@ export async function runPaymentSideEffects(
   }
 
   if (outcome === "confirmed") {
-    tasks.push(notifyBookingConfirmed(detail), addToStaffCalendars(admin, detail));
+    tasks.push(
+      notifyBookingConfirmed(detail),
+      addToStaffCalendars(admin, detail),
+      notifyDiscordBooking(detail),
+      // Square emails its own card receipt; this is the booking confirmation.
+      emailCustomer(admin, detail, "confirmed", bookingConfirmedEmail),
+    );
+  } else if (outcome === "already_confirmed") {
+    tasks.push(
+      emailCustomer(
+        admin,
+        detail,
+        "receipt",
+        (b) => paymentReceiptEmail(b, payment.amountCents, "card, online", payment.receiptUrl),
+        payment.squarePaymentId,
+      ),
+    );
   }
 
   tasks.push(syncToBase(admin, detail));
@@ -127,7 +151,14 @@ async function settle(bookingId: string, tasks: Promise<unknown>[]): Promise<voi
 }
 
 export type StaffChange =
-  | { kind: "payment"; amountCents: number; method: string; note: string | null; by: string }
+  | {
+      kind: "payment";
+      paymentId: string;
+      amountCents: number;
+      method: string;
+      note: string | null;
+      by: string;
+    }
   | { kind: "voided"; amountCents: number; by: string }
   | { kind: "quote"; by: string };
 
@@ -142,9 +173,11 @@ export async function runStaffChangeSideEffects(
 ): Promise<void> {
   const detail = await loadBookingDetail(admin, bookingId);
   if (!detail) return;
-  const message =
-    change.kind === "payment"
-      ? notifyPaymentReceipt(
+  const tasks: Promise<unknown>[] = [];
+  switch (change.kind) {
+    case "payment":
+      tasks.push(
+        notifyPaymentReceipt(
           detail,
           {
             amountCents: change.amountCents,
@@ -154,11 +187,29 @@ export async function runStaffChangeSideEffects(
             note: change.note,
           },
           true,
-        )
-      : change.kind === "voided"
-        ? notifyPaymentVoided(detail, change.amountCents, change.by)
-        : notifyQuoteSet(detail, change.by);
-  await settle(bookingId, [message, syncToBase(admin, detail)]);
+        ),
+        emailCustomer(
+          admin,
+          detail,
+          "receipt",
+          (b) => paymentReceiptEmail(b, change.amountCents, change.method.toLowerCase(), null),
+          change.paymentId,
+        ),
+        syncToBase(admin, detail),
+      );
+      break;
+    case "voided":
+      tasks.push(notifyPaymentVoided(detail, change.amountCents, change.by), syncToBase(admin, detail));
+      break;
+    case "quote":
+      tasks.push(
+        notifyQuoteSet(detail, change.by),
+        emailCustomer(admin, detail, "quote", quoteReadyEmail),
+        syncToBase(admin, detail),
+      );
+      break;
+  }
+  await settle(bookingId, tasks);
 }
 
 async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
@@ -205,4 +256,15 @@ async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail)
   for (const r of results) {
     if (r.status === "rejected") console.error("[calendar event]", booking.id, r.reason);
   }
+}
+
+/** Emails the client a link to pay their balance. Returns false if not sent. */
+export async function sendBalanceRequest(
+  admin: SupabaseClient,
+  bookingId: string,
+  requestedAt: string,
+): Promise<boolean> {
+  const detail = await loadBookingDetail(admin, bookingId);
+  if (!detail) return false;
+  return emailCustomer(admin, detail, "balance_request", balanceRequestEmail, requestedAt);
 }

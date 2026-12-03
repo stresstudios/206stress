@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
 import { serviceLabel } from "@/lib/lark/notify";
+import { paymentSummary } from "@/lib/payment-summary";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
@@ -139,9 +140,7 @@ async function CustomerBookings() {
                 <p className="text-bark">
                   {names.get(b.service_id) ?? "Session"}
                   {b.hours ? ` (${b.hours} hr)` : ""} ·{" "}
-                  {b.quote_required
-                    ? `${formatMoney(b.amount_paid_cents, b.currency)} deposit paid, final price by quote`
-                    : `paid ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`}
+                  {paymentSummary(b)}
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -183,8 +182,8 @@ async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: 
       )}
       <CustomerBookings />
       <p className="text-sm text-bark">
-        <Link href="/account/passkey" className="underline hover:text-leaf">
-          Manage your passkeys
+        <Link href="/account" className="underline hover:text-leaf">
+          Manage your account and passkeys
         </Link>
       </p>
     </div>

@@ -14,8 +14,12 @@ import {
   type Profile,
   type Service,
 } from "@/lib/types";
+import { QuoteForm } from "@/components/quote-form";
+import { formatPhone } from "@/lib/phone";
 import {
+  addTeamMember,
   markBalancePaid,
+  requestBalance,
   setQuotedPrice,
   setServiceMaxHours,
   setUserRole,
@@ -24,7 +28,8 @@ import {
 
 const NOTICES: Record<string, string> = {
   paid: "Marked as paid. The finance channel and tracking sheet have been updated.",
-  quoted: "Final price set. The client can now pay the balance from My bookings.",
+  quoted:
+    "Final price set. The client has been emailed their quote and the balance left after their deposit.",
   undone: "Payment removed and the balance restored.",
   already_undone: "That payment had already been removed.",
   invalid_amount: "Check the amount: it must be more than $0 and no more than what is owed.",
@@ -32,6 +37,15 @@ const NOTICES: Record<string, string> = {
   quote_pending: "Set the final price before marking the balance paid.",
   not_payable: "That booking isn't confirmed, so there is no balance to collect.",
   not_quotable: "That booking already has a final price.",
+  requested: "Payment request emailed to the client.",
+  email_off: "Customer emails aren't switched on yet (RESEND_API_KEY and EMAIL_FROM).",
+  email_failed:
+    "The email didn't go out. Check the client has an email address on their account, then try again.",
+  role_saved: "Role saved.",
+  removed: "Removed from the team. They keep their customer account.",
+  team_added: "Added to the team.",
+  team_not_found:
+    "No account found with that email or phone number. They need to sign up on the site first.",
   error: "Something went wrong. Nothing was changed; please try again.",
 };
 
@@ -49,9 +63,11 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
   const admin = createAdminClient();
   const [profilesRes, connsRes, bookingsRes, requestsRes, servicesRes, balancesRes, manualRes] =
     await Promise.all([
+      // The team only. Customers appear on this page only through their bookings.
       admin
         .from("profiles")
         .select("*")
+        .in("role", ["employee", "admin"])
         .order("role", { ascending: false })
         .order("email")
         .limit(200),
@@ -154,7 +170,15 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                         {formatWhen(b, tz)} · paid {formatMoney(b.amount_paid_cents, b.currency)}
                         {b.quote_required
                           ? " deposit"
-                          : ` of ${formatMoney(b.total_cents, b.currency)}`}
+                          : b.quoted_at
+                            ? ` of ${formatMoney(b.total_cents, b.currency)} quote`
+                            : ` of ${formatMoney(b.total_cents, b.currency)}`}
+                      </p>
+                      <p className="text-bark">
+                        {[d.customerEmail, formatPhone(d.customerPhone)].filter(Boolean).join(" · ") ||
+                          "No contact details"}
+                        {b.balance_requested_at &&
+                          ` · payment requested ${dateFmt.format(new Date(b.balance_requested_at))}`}
                       </p>
                     </div>
                     <p className="font-semibold text-ink">
@@ -167,27 +191,15 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                   </div>
 
                   {b.quote_required ? (
-                    <form action={setQuotedPrice} className="flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="bookingId" value={b.id} />
-                      <label className="flex items-center gap-2 text-bark">
-                        <span>Final price $</span>
-                        <input
-                          name="price"
-                          inputMode="decimal"
-                          required
-                          pattern="\d+(\.\d{1,2})?"
-                          placeholder={(b.amount_paid_cents / 100).toFixed(2)}
-                          aria-label={`Final price for ${d.customerName}`}
-                          className={`${input} w-28`}
-                        />
-                      </label>
-                      <button type="submit" className={smallButton}>
-                        Set price
-                      </button>
-                      <span className="text-bark">
-                        Includes the {formatMoney(b.amount_paid_cents, b.currency)} deposit.
-                      </span>
-                    </form>
+                    <QuoteForm
+                      bookingId={b.id}
+                      customerName={d.customerName}
+                      depositCents={b.amount_paid_cents}
+                      currency={b.currency}
+                      action={setQuotedPrice}
+                      inputClass={input}
+                      buttonClass={smallButton}
+                    />
                   ) : b.balance_cents < 0 ? (
                     <p className="text-bark">Refund the difference in the Square Dashboard.</p>
                   ) : (
@@ -225,6 +237,16 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                       />
                       <button type="submit" className={smallButton}>
                         Mark paid
+                      </button>
+                    </form>
+                  )}
+                  {!b.quote_required && b.balance_cents > 0 && (
+                    <form action={requestBalance}>
+                      <input type="hidden" name="bookingId" value={b.id} />
+                      <button type="submit" className="cursor-pointer text-leaf underline">
+                        {b.balance_requested_at
+                          ? "Email the payment request again"
+                          : `Email ${d.customerName.split(" ")[0]} a payment request`}
                       </button>
                     </form>
                   )}
@@ -392,7 +414,9 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
           </section>
 
           <section className="space-y-3">
-            <h2 className="font-medium text-ink">People and roles</h2>
+            <h2 id="team" className="font-medium text-ink">
+              Team
+            </h2>
             <ul className="divide-y divide-edge rounded-lg border border-edge">
               {profiles.map((p) => (
                 <li
@@ -402,9 +426,8 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                   <div>
                     <p className="text-ink">{p.full_name || p.email}</p>
                     <p className="text-bark">
-                      {p.email}
-                      {p.role !== "customer" &&
-                        ` · calendar ${linked.get(p.id) ? "linked" : "not linked"}`}
+                      {[p.email, formatPhone(p.phone)].filter(Boolean).join(" · ")} · calendar{" "}
+                      {linked.get(p.id) ? "linked" : "not linked"}
                     </p>
                   </div>
                   <form action={setUserRole} className="flex items-center gap-2">
@@ -416,9 +439,9 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                       disabled={p.id === user.id}
                       className="rounded-md border border-edge bg-field px-2 py-1 text-ink"
                     >
-                      <option value="customer">Customer</option>
                       <option value="employee">Employee</option>
                       <option value="admin">Admin</option>
+                      <option value="customer">Remove from team</option>
                     </select>
                     <button
                       type="submit"
@@ -431,6 +454,25 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                 </li>
               ))}
             </ul>
+            <form action={addTeamMember} className="flex flex-wrap items-center gap-2 text-sm">
+              <input
+                name="who"
+                required
+                placeholder="Email or phone they signed up with"
+                aria-label="Email or phone number of the new team member"
+                className={`${input} min-w-0 flex-1`}
+              />
+              <select name="role" defaultValue="employee" aria-label="Role" className={input}>
+                <option value="employee">Employee</option>
+                <option value="admin">Admin</option>
+              </select>
+              <button type="submit" className={smallButton}>
+                Add to team
+              </button>
+            </form>
+            <p className="text-sm text-bark">
+              New team members sign up on the site like a customer first, then you add them here.
+            </p>
           </section>
         </>
       )}

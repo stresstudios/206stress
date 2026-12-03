@@ -7,6 +7,7 @@ import { loadBookingDetail } from "@/lib/bookings";
 import { publicEnv } from "@/lib/env";
 import { serviceLabel } from "@/lib/lark/notify";
 import { createAdminClient } from "@/lib/supabase/server";
+import { paymentSummary } from "@/lib/payment-summary";
 import { formatMoney, formatWhen } from "@/lib/time";
 import { balanceDueCents, canPayBalance } from "@/lib/types";
 
@@ -27,10 +28,7 @@ async function Balance({ params }: { params: Promise<{ id: string }> }) {
       <div className="rounded-lg border border-edge p-5 text-sm">
         <p className="font-semibold text-ink">{serviceLabel(detail)}</p>
         <p className="mt-1 text-ink/85">{formatWhen(booking, publicEnv.studioTimezone)}</p>
-        <p className="mt-3 text-bark">
-          Paid {formatMoney(booking.amount_paid_cents, booking.currency)}
-          {booking.quote_required ? " deposit" : ` of ${formatMoney(booking.total_cents, booking.currency)}`}
-        </p>
+        <p className="mt-3 text-bark">{paymentSummary(booking)}</p>
         {canPayBalance(booking) && (
           <p className="mt-1 text-bark">
             Balance due:{" "}

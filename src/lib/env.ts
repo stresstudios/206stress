@@ -68,6 +68,22 @@ export const serverEnv = {
   get cronSecret() {
     return required("CRON_SECRET", process.env.CRON_SECRET);
   },
+  /** Resend (resend.com) API key for customer emails. Unset = emails skipped. */
+  get resendApiKey() {
+    return process.env.RESEND_API_KEY;
+  },
+  /** Sender, e.g. "Stress Studios <bookings@stressstudios.com>" on a domain verified in Resend. */
+  get emailFrom() {
+    return process.env.EMAIL_FROM;
+  },
+  /** Where customer replies go, e.g. the studio's inbox. Optional. */
+  get emailReplyTo() {
+    return process.env.EMAIL_REPLY_TO;
+  },
+  /** Discord channel webhook for new bookings. Server-only; never NEXT_PUBLIC. */
+  get discordWebhookUrl() {
+    return process.env.DISCORD_WEBHOOK_URL;
+  },
   lark: {
     /** https://open.larksuite.com for Lark, https://open.feishu.cn for Feishu. */
     get baseUrl() {

@@ -108,7 +108,7 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
     <div className="space-y-5">
       <div ref={cardEl} className="min-h-[90px]" />
       {(error || loadError) && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className="text-sm text-red-700">
           {error || loadError}
         </p>
       )}
