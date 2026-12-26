@@ -123,8 +123,10 @@ Passkeys (Supabase Auth's WebAuthn support) are the sign-in method; there are
 no passwords. To create an account, or to get into one from a device without
 its passkey, the customer first proves who they are:
 
-1. **Phone number (default).** Supabase texts a 6-digit code.
-2. **Email (fallback).** Supabase emails a one-time link.
+1. **Email (default).** Supabase emails a one-time link.
+2. **Phone number.** Supabase texts a 6-digit code. Set
+   `NEXT_PUBLIC_PHONE_SIGN_IN=true` once an SMS provider is connected to show
+   this option first.
 
 Both land on `/account/passkey`, which asks new accounts for their name and
 a contact email (where receipts and quotes go), then creates a passkey.
@@ -219,9 +221,9 @@ column-privilege level; role changes go through the admin page.
 2. **Supabase.** Create a project, run every file in `supabase/migrations/`
    in order (SQL editor or `supabase db push`), then run `supabase/seed.sql`.
    Add `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
-   Under Authentication > Sign In / Providers, enable **Phone** and connect
-   an SMS provider (Twilio, MessageBird, Vonage or Textlocal); phone sign-up
-   needs it.
+   Phone sign-in is optional: under Authentication > Sign In / Providers,
+   enable **Phone** and connect an SMS provider (Twilio, MessageBird, Vonage
+   or Textlocal), then set `NEXT_PUBLIC_PHONE_SIGN_IN=true`.
    Under Authentication > Passkeys, enable passkey authentication and set the
    Relying Party ID to the site's bare domain (for example
    `stressstudios.com`) and the origin to `APP_URL`. Choose the domain before

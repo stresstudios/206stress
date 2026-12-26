@@ -15,9 +15,14 @@ const errorText = "text-sm text-red-700";
 
 type Busy = "passkey" | "send" | "verify" | "email" | null;
 
+// Email is the default way to prove who you are. Set NEXT_PUBLIC_PHONE_SIGN_IN=true
+// once an SMS provider is connected in Supabase to offer the texted code first.
+const PHONE_FIRST = process.env.NEXT_PUBLIC_PHONE_SIGN_IN === "true";
+const FALLBACK = PHONE_FIRST ? "your phone number" : "your email address";
+
 /**
- * Passkeys are the way in. A phone number (texted code) or, failing that, an
- * email address is used only to prove who you are the first time, or on a
+ * Passkeys are the way in. An email address (sign-in link) or a phone number
+ * (texted code) is used only to prove who you are the first time, or on a
  * device without your passkey; either way you land on passkey setup.
  */
 export function LoginForm() {
@@ -29,7 +34,7 @@ export function LoginForm() {
 
   const [busy, setBusy] = useState<Busy>(null);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
-  const [method, setMethod] = useState<"phone" | "email">("phone");
+  const [method, setMethod] = useState<"phone" | "email">(PHONE_FIRST ? "phone" : "email");
 
   const [phoneInput, setPhoneInput] = useState("");
   const [phone, setPhone] = useState<string | null>(null); // E.164 once a code is sent
@@ -57,10 +62,10 @@ export function LoginForm() {
       const code = "code" in error ? error.code : undefined;
       setPasskeyError(
         code === "webauthn_credential_not_found"
-          ? "We don't recognise that passkey. If you're new, start with your phone number below."
+          ? `We don't recognise that passkey. If you're new, start with ${FALLBACK} below.`
           : code === "passkey_disabled"
             ? "Passkey sign-in isn't switched on yet. Please contact the studio."
-            : "Sign-in was cancelled or didn't complete. Try again, or use your phone number below.",
+            : `Sign-in was cancelled or didn't complete. Try again, or use ${FALLBACK} below.`,
       );
       return;
     }
