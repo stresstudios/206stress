@@ -63,7 +63,8 @@ insert into public.service_addons (service_id, name, description, price_cents, s
 select id, 'Rush mix and master', 'Priority mix and master, delivered in 3-5 days.', 5000, 1
   from public.services where name = 'Tracking Session';
 
--- Assign the staff who must be free for each calendar-booked service:
+-- Assign the staff who must be free for each calendar-booked service from
+-- /admin ("Who runs each session"), or in SQL:
 --   insert into public.service_staff (service_id, staff_id)
 --   select s.id, p.id from public.services s, public.profiles p
 --    where s.name = 'Tracking Session' and p.email = 'engineer@example.com';

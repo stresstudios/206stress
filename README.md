@@ -237,8 +237,10 @@ column-privilege level; role changes go through the admin page.
 
    Engineers sign up on the site, then you add them under Team on `/admin`
    by the email or phone they used. (The admin page lists only the team;
-   customers appear there only through their bookings.) Assign them to
-   services in `service_staff` (see the comment in `seed.sql`).
+   customers appear there only through their bookings.) Then, under
+   "Who runs each session", tick who must be free for each calendar-booked
+   service. Each person ticked also has to link their Google Calendar from
+   their dashboard before that service can be booked.
 
 4. **Google.** In Google Cloud, enable the Calendar API and create an OAuth
    client (Web application) with redirect URI

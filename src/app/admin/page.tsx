@@ -22,6 +22,7 @@ import {
   requestBalance,
   setQuotedPrice,
   setServiceMaxHours,
+  setServiceStaff,
   setUserRole,
   undoManualPayment,
 } from "./actions";
@@ -42,6 +43,7 @@ const NOTICES: Record<string, string> = {
   email_failed:
     "The email didn't go out. Check the client has an email address on their account, then try again.",
   role_saved: "Role saved.",
+  staff_saved: "Saved. Customers now see times when everyone ticked is free.",
   removed: "Removed from the team. They keep their customer account.",
   team_added: "Added to the team.",
   team_not_found:
@@ -61,51 +63,67 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
   const notice = NOTICES[(await searchParams).notice ?? ""];
 
   const admin = createAdminClient();
-  const [profilesRes, connsRes, bookingsRes, requestsRes, servicesRes, balancesRes, manualRes] =
-    await Promise.all([
-      // The team only. Customers appear on this page only through their bookings.
-      admin
-        .from("profiles")
-        .select("*")
-        .in("role", ["employee", "admin"])
-        .order("role", { ascending: false })
-        .order("email")
-        .limit(200),
-      admin.from("staff_calendar_connections").select("staff_id, is_active"),
-      admin
-        .from("bookings")
-        .select("*")
-        .in("status", ["confirmed", "pending_payment"])
-        .gte("ends_at", new Date().toISOString())
-        .order("starts_at")
-        .limit(100),
-      // Paid requests (mixing, mastering, videos, reels) have no slot, so they
-      // never appear in the calendar list above.
-      admin
-        .from("bookings")
-        .select("*")
-        .eq("status", "confirmed")
-        .is("starts_at", null)
-        .order("confirmed_at", { ascending: false })
-        .limit(100),
-      admin.from("services").select("*").eq("pricing", "hourly").order("sort_order"),
-      // Anything still owed (or overpaid), plus quotes waiting for a price.
-      admin
-        .from("bookings")
-        .select("*")
-        .in("status", ["confirmed", "completed"])
-        .or("balance_cents.neq.0,quote_required.eq.true")
-        .order("confirmed_at")
-        .limit(200),
-      admin
-        .from("payments")
-        .select("*")
-        .neq("method", "square")
-        .order("created_at", { ascending: false })
-        .limit(20),
-    ]);
-  const hourlyServices = (servicesRes.data ?? []) as Service[];
+  const [
+    profilesRes,
+    connsRes,
+    bookingsRes,
+    requestsRes,
+    servicesRes,
+    balancesRes,
+    manualRes,
+    assignedRes,
+  ] = await Promise.all([
+    // The team only. Customers appear on this page only through their bookings.
+    admin
+      .from("profiles")
+      .select("*")
+      .in("role", ["employee", "admin"])
+      .order("role", { ascending: false })
+      .order("email")
+      .limit(200),
+    admin.from("staff_calendar_connections").select("staff_id, is_active"),
+    admin
+      .from("bookings")
+      .select("*")
+      .in("status", ["confirmed", "pending_payment"])
+      .gte("ends_at", new Date().toISOString())
+      .order("starts_at")
+      .limit(100),
+    // Paid requests (mixing, mastering, videos, reels) have no slot, so they
+    // never appear in the calendar list above.
+    admin
+      .from("bookings")
+      .select("*")
+      .eq("status", "confirmed")
+      .is("starts_at", null)
+      .order("confirmed_at", { ascending: false })
+      .limit(100),
+    admin.from("services").select("*").eq("scheduling", "slot").order("sort_order"),
+    // Anything still owed (or overpaid), plus quotes waiting for a price.
+    admin
+      .from("bookings")
+      .select("*")
+      .in("status", ["confirmed", "completed"])
+      .or("balance_cents.neq.0,quote_required.eq.true")
+      .order("confirmed_at")
+      .limit(200),
+    admin
+      .from("payments")
+      .select("*")
+      .neq("method", "square")
+      .order("created_at", { ascending: false })
+      .limit(20),
+    admin.from("service_staff").select("service_id, staff_id"),
+  ]);
+  const slotServices = (servicesRes.data ?? []) as Service[];
+  const hourlyServices = slotServices.filter((s) => s.pricing === "hourly");
   const profiles = (profilesRes.data ?? []) as Profile[];
+  const assigned = new Map<string, Set<string>>();
+  for (const r of assignedRes.data ?? []) {
+    const set = assigned.get(r.service_id as string) ?? new Set<string>();
+    set.add(r.staff_id as string);
+    assigned.set(r.service_id as string, set);
+  }
   const linked = new Map(
     (connsRes.data ?? []).map((c) => [c.staff_id as string, c.is_active as boolean]),
   );
@@ -175,8 +193,9 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                             : ` of ${formatMoney(b.total_cents, b.currency)}`}
                       </p>
                       <p className="text-bark">
-                        {[d.customerEmail, formatPhone(d.customerPhone)].filter(Boolean).join(" · ") ||
-                          "No contact details"}
+                        {[d.customerEmail, formatPhone(d.customerPhone)]
+                          .filter(Boolean)
+                          .join(" · ") || "No contact details"}
                         {b.balance_requested_at &&
                           ` · payment requested ${dateFmt.format(new Date(b.balance_requested_at))}`}
                       </p>
@@ -368,6 +387,69 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
 
       {isAdmin && (
         <>
+          <section className="space-y-3">
+            <h2 id="sessions" className="font-medium text-ink">
+              Who runs each session
+            </h2>
+            <p className="text-sm text-bark">
+              Tick everyone who has to be there. Customers only see times when all of them are free
+              on their Google Calendars, and each of them gets the booking on their calendar. A
+              service with nobody ticked, or with someone whose calendar isn&apos;t linked,
+              can&apos;t be booked.
+            </p>
+            <ul className="divide-y divide-edge rounded-lg border border-edge">
+              {slotServices.map((s) => {
+                const chosen = assigned.get(s.id) ?? new Set<string>();
+                const team = profiles.filter((p) => p.is_active);
+                const unlinked = team.filter((p) => chosen.has(p.id) && !linked.get(p.id));
+                const status =
+                  chosen.size === 0
+                    ? "Not bookable: nobody assigned"
+                    : unlinked.length
+                      ? `Not bookable: waiting on ${unlinked
+                          .map((p) => p.full_name || p.email)
+                          .join(", ")} to link a calendar`
+                      : "Bookable";
+                return (
+                  <li key={s.id} className="space-y-3 p-4 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-ink">{s.name}</p>
+                      <p className={status === "Bookable" ? "text-leaf" : "text-red-700"}>
+                        {status}
+                      </p>
+                    </div>
+                    <form action={setServiceStaff} className="flex flex-wrap items-center gap-4">
+                      <input type="hidden" name="serviceId" value={s.id} />
+                      {team.map((p) => (
+                        <label key={p.id} className="flex items-center gap-2 text-ink">
+                          <input
+                            type="checkbox"
+                            name="staffId"
+                            value={p.id}
+                            defaultChecked={chosen.has(p.id)}
+                            className="accent-forest"
+                          />
+                          <span>
+                            {p.full_name || p.email}
+                            {!linked.get(p.id) && (
+                              <span className="text-bark"> (calendar not linked)</span>
+                            )}
+                          </span>
+                        </label>
+                      ))}
+                      <button type="submit" className={smallButton}>
+                        Save
+                      </button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-sm text-bark">
+              Team members link their Google Calendar from their dashboard.
+            </p>
+          </section>
+
           <section className="space-y-3">
             <h2 className="font-medium text-ink">Session length limits</h2>
             <p className="text-sm text-bark">

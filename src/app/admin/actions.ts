@@ -50,6 +50,53 @@ export async function setServiceMaxHours(formData: FormData): Promise<void> {
   revalidatePath("/admin");
 }
 
+const StaffInput = z.object({
+  serviceId: z.uuid(),
+  staffIds: z.array(z.uuid()).max(50),
+});
+
+/**
+ * Sets who must ALL be free (and get the calendar invite) for a
+ * calendar-booked service. Replaces the whole list; only current team
+ * members can be on it. Bookings already made keep the people they had.
+ */
+export async function setServiceStaff(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+
+  const { serviceId, staffIds } = StaffInput.parse({
+    serviceId: formData.get("serviceId"),
+    staffIds: [...new Set(formData.getAll("staffId").map(String))],
+  });
+
+  const admin = createAdminClient();
+  const [serviceRes, teamRes] = await Promise.all([
+    admin.from("services").select("scheduling").eq("id", serviceId).single(),
+    staffIds.length
+      ? admin.from("profiles").select("id").in("id", staffIds).in("role", ["employee", "admin"])
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (serviceRes.error) throw new Error(serviceRes.error.message);
+  if (teamRes.error) throw new Error(teamRes.error.message);
+  if (serviceRes.data.scheduling !== "slot") throw new Error("Not a calendar-booked service");
+  const keep = (teamRes.data ?? []).map((r) => r.id as string);
+
+  const remove = admin.from("service_staff").delete().eq("service_id", serviceId);
+  const { error: delErr } = keep.length
+    ? await remove.not("staff_id", "in", `(${keep.join(",")})`)
+    : await remove;
+  if (delErr) throw new Error(delErr.message);
+  if (keep.length) {
+    const { error } = await admin.from("service_staff").upsert(
+      keep.map((staff_id) => ({ service_id: serviceId, staff_id })),
+      { onConflict: "service_id,staff_id", ignoreDuplicates: true },
+    );
+    if (error) throw new Error(error.message);
+  }
+  revalidatePath("/admin");
+  redirect("/admin?notice=staff_saved#sessions");
+}
+
 /**
  * Changes a user's role. Server Actions are public HTTP endpoints, so the
  * admin check is repeated here rather than trusted from the page.
@@ -67,8 +114,15 @@ export async function setUserRole(formData: FormData): Promise<void> {
     throw new Error("You cannot remove your own admin role");
   }
 
-  const { error } = await createAdminClient().from("profiles").update({ role }).eq("id", userId);
+  const admin = createAdminClient();
+  const { error } = await admin.from("profiles").update({ role }).eq("id", userId);
   if (error) throw new Error(error.message);
+  if (role === "customer") {
+    // Someone who left the team must stop being required for sessions, or
+    // those services would wait on a calendar that is never checked again.
+    const { error: staffErr } = await admin.from("service_staff").delete().eq("staff_id", userId);
+    if (staffErr) throw new Error(staffErr.message);
+  }
   revalidatePath("/admin");
   redirect(`/admin?notice=${role === "customer" ? "removed" : "role_saved"}#team`);
 }
@@ -236,7 +290,9 @@ export async function undoManualPayment(formData: FormData): Promise<void> {
     .select("amount_cents")
     .eq("id", paymentId)
     .maybeSingle();
-  const { data: bookingId, error } = await admin.rpc("void_manual_payment", { p_payment: paymentId });
+  const { data: bookingId, error } = await admin.rpc("void_manual_payment", {
+    p_payment: paymentId,
+  });
   if (error) fail("error");
   if (!bookingId || !payment) redirect("/admin?notice=already_undone#balances");
 
@@ -270,7 +326,10 @@ export async function requestBalance(formData: FormData): Promise<void> {
   }
   if (!sent) fail("email_failed");
 
-  await admin.from("bookings").update({ balance_requested_at: requestedAt }).eq("id", bookingId.data);
+  await admin
+    .from("bookings")
+    .update({ balance_requested_at: requestedAt })
+    .eq("id", bookingId.data);
   revalidatePath("/admin");
   redirect("/admin?notice=requested#balances");
 }
