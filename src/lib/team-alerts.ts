@@ -1,0 +1,223 @@
+import "server-only";
+import { serviceLabel, type BookingDetail } from "./booking-detail";
+import { bookingEmbed, postDiscordEmbed } from "./discord";
+import { publicEnv, serverEnv } from "./env";
+import { postCard, type LarkCard, type LarkChannel } from "./lark/client";
+import { card } from "./lark/notify";
+import { formatMoney, formatWhen } from "./time";
+import { balanceDueCents } from "./types";
+
+/**
+ * Team alerts. Each one goes to the Discord channel (DISCORD_WEBHOOK_URL)
+ * and, when it is set up, to the matching Lark group.
+ */
+
+type Tone = "green" | "orange" | "blue" | "grey" | "turquoise" | "red";
+
+const DISCORD_COLOR: Record<Tone, number> = {
+  green: 0x1f5225,
+  orange: 0xd97706,
+  blue: 0x2563eb,
+  grey: 0x6b7280,
+  turquoise: 0x0d9488,
+  red: 0xdc2626,
+};
+
+interface Alert {
+  channel: LarkChannel;
+  tone: Tone;
+  title: string;
+  lines: string[];
+  /** Square receipt, shown as a button in Lark and a title link in Discord. */
+  link?: string;
+  /** Replaces the generic Discord embed, e.g. the new-booking layout. */
+  discordEmbed?: object;
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** The Discord version of an alert. Exported for tests. */
+export const alertEmbed = (a: Pick<Alert, "tone" | "title" | "lines" | "link">) => ({
+  title: clip(a.title, 256),
+  description: clip(a.lines.join("\n"), 4096),
+  color: DISCORD_COLOR[a.tone],
+  ...(a.link ? { url: a.link } : {}),
+  timestamp: new Date().toISOString(),
+});
+
+const larkConfigured = (channel: LarkChannel) =>
+  Boolean(process.env[`LARK_${channel.toUpperCase()}_WEBHOOK_URL`] || process.env.LARK_BOOKINGS_WEBHOOK_URL);
+
+/**
+ * Sends an alert everywhere that is set up. One channel failing doesn't stop
+ * the other; the first failure is thrown afterwards so callers can log it.
+ * Returns false when no channel is set up.
+ */
+async function send(a: Alert): Promise<boolean> {
+  const tasks: Promise<unknown>[] = [];
+  if (serverEnv.discordWebhookUrl) {
+    tasks.push(postDiscordEmbed(a.discordEmbed ?? alertEmbed(a)));
+  }
+  if (larkConfigured(a.channel)) {
+    tasks.push(postCard(a.channel, card(a.tone, a.title, a.lines, a.link)));
+  }
+  if (!tasks.length) {
+    console.warn(`[alerts] no Discord or Lark webhook set up; "${a.title}" skipped`);
+    return false;
+  }
+  const results = await Promise.allSettled(tasks);
+  const failed = results.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
+  return true;
+}
+
+function sessionLines(d: BookingDetail): string[] {
+  const { booking: b } = d;
+  return [
+    `**Service:** ${d.serviceName}${b.hours ? ` (${b.hours} hr)` : ""}`,
+    ...(d.addonNames.length ? [`**Add-ons:** ${d.addonNames.join(", ")}`] : []),
+    `**When:** ${formatWhen(b, publicEnv.studioTimezone)}`,
+    `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+    ...(d.customerPhone ? [`**Phone:** ${d.customerPhone}`] : []),
+    `**Team:** ${d.staffNames.join(", ") || "unassigned"}`,
+  ];
+}
+
+/** "Paid $90 of $180 (balance due $90)", or the deposit-only wording for quotes. */
+function paidLine(b: BookingDetail["booking"]): string {
+  if (b.quote_required) {
+    return `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} deposit. **Final price still to be quoted.**`;
+  }
+  const balance = b.total_cents - b.amount_paid_cents;
+  return (
+    `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}` +
+    (balance > 0
+      ? ` (balance due ${formatMoney(balance, b.currency)})`
+      : balance < 0
+        ? ` (**overpaid by ${formatMoney(-balance, b.currency)}**, refund the difference)`
+        : " (paid in full)")
+  );
+}
+
+export function notifyBookingConfirmed(d: BookingDetail) {
+  const { booking: b } = d;
+  // Requests have no slot: someone on the team has to pick them up.
+  const isRequest = !b.starts_at;
+  return send({
+    channel: "bookings",
+    tone: isRequest ? "orange" : "green",
+    title: isRequest
+      ? b.quote_required
+        ? "New request: quote needed"
+        : "New request: needs scheduling"
+      : "Booking confirmed",
+    lines: [
+      ...sessionLines(d),
+      paidLine(b),
+      ...(b.notes ? [`**${isRequest ? "Project details" : "Notes"}:** ${b.notes}`] : []),
+    ],
+    discordEmbed: bookingEmbed(d),
+  });
+}
+
+export interface ReceiptInput {
+  amountCents: number;
+  currency: string;
+  receiptUrl: string | null;
+  /** "Square payment abc123", or "Cash, marked paid by Sam". */
+  source: string;
+  note?: string | null;
+}
+
+/** A payment came in. `balance` marks money paid after confirmation. */
+export function notifyPaymentReceipt(d: BookingDetail, payment: ReceiptInput, balance = false) {
+  const { booking: b } = d;
+  const kind = balance
+    ? "Balance payment"
+    : b.quote_required || (b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents)
+      ? "Deposit"
+      : "Payment";
+  return send({
+    channel: "finance",
+    tone: "blue",
+    title: `${kind} received: ${formatMoney(payment.amountCents, payment.currency)}`,
+    lines: [
+      `**Client:** ${d.customerName}`,
+      `**Service:** ${serviceLabel(d)}`,
+      `**Session:** ${formatWhen(b, publicEnv.studioTimezone)}`,
+      paidLine(b),
+      `**Paid by:** ${payment.source}`,
+      ...(payment.note ? [`**Note:** ${payment.note}`] : []),
+    ],
+    link: payment.receiptUrl ?? undefined,
+  });
+}
+
+/** A payment staff marked by mistake was taken back off the booking. */
+export function notifyPaymentVoided(d: BookingDetail, amountCents: number, by: string) {
+  return send({
+    channel: "finance",
+    tone: "grey",
+    title: `Payment removed: ${formatMoney(amountCents, d.booking.currency)}`,
+    lines: [
+      `**Client:** ${d.customerName}`,
+      `**Service:** ${serviceLabel(d)}`,
+      paidLine(d.booking),
+      `**Removed by:** ${by}`,
+    ],
+  });
+}
+
+/** The final price of quote-priced work was set, so a balance is now due. */
+export function notifyQuoteSet(d: BookingDetail, by: string) {
+  return send({
+    channel: "finance",
+    tone: "turquoise",
+    title: `Quote set: ${formatMoney(d.booking.total_cents, d.booking.currency)}`,
+    lines: [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**Service:** ${serviceLabel(d)}`,
+      paidLine(d.booking),
+      `**Set by:** ${by}`,
+      "The client can now pay the balance from My bookings.",
+    ],
+  });
+}
+
+/** Money arrived for a booking that can no longer be honoured. */
+export function notifyPaymentConflict(d: BookingDetail, squarePaymentId: string, amountCents: number) {
+  return send({
+    channel: "finance",
+    tone: "red",
+    title: "Action needed: refund required",
+    lines: [
+      `A payment of **${formatMoney(amountCents, d.booking.currency)}** arrived for a booking that is ${d.booking.status} (slot no longer available).`,
+      ...sessionLines(d),
+      `**Square payment:** ${squarePaymentId}`,
+      "Refund it in the Square Dashboard, or rebook the client manually.",
+    ],
+  });
+}
+
+function scheduleLines(sessions: BookingDetail[]): string[] {
+  const lines = sessions.length
+    ? sessions.map((d) => {
+        const balance = balanceDueCents(d.booking);
+        return (
+          `**${formatWhen(d.booking, publicEnv.studioTimezone)}**\n` +
+          `${serviceLabel(d)} with ${d.customerName}\n` +
+          `Team: ${d.staffNames.join(", ") || "unassigned"}` +
+          (balance ? `\nBalance due on the day: ${formatMoney(balance, d.booking.currency)}` : "")
+        );
+      })
+    : ["No sessions booked."];
+  return [lines.join("\n\n")];
+}
+
+/** The schedule as a Lark card, used to reply to "schedule" in Lark. */
+export const scheduleCard = (title: string, sessions: BookingDetail[]): LarkCard =>
+  card("orange", title, scheduleLines(sessions));
+
+/** The daily "tomorrow's sessions" post. */
+export const postScheduleReminder = (title: string, sessions: BookingDetail[]) =>
+  send({ channel: "schedule", tone: "orange", title, lines: scheduleLines(sessions) });

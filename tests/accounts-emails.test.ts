@@ -7,7 +7,7 @@ import {
   quoteReadyEmail,
   type EmailBooking,
 } from "@/lib/email/templates";
-import type { BookingDetail } from "@/lib/lark/notify";
+import type { BookingDetail } from "@/lib/booking-detail";
 import { paymentSummary } from "@/lib/payment-summary";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import type { Booking } from "@/lib/types";
@@ -159,5 +159,31 @@ describe("Discord embed", () => {
   it("keeps fields inside Discord's limits", () => {
     const long = bookingEmbed({ ...detail, booking: { ...detail.booking, notes: "x".repeat(5000) } });
     expect(long.fields.every((f) => f.value.length <= 1024)).toBe(true);
+  });
+});
+
+describe("team alerts on Discord", () => {
+  it("turns an alert into an embed with the receipt as the title link", async () => {
+    const { alertEmbed } = await import("@/lib/team-alerts");
+    const embed = alertEmbed({
+      tone: "blue",
+      title: "Payment received: $60",
+      lines: ["**Client:** Test", "**Paid by:** Card"],
+      link: "https://squareup.com/receipt/1",
+    });
+    expect(embed).toMatchObject({
+      title: "Payment received: $60",
+      description: "**Client:** Test\n**Paid by:** Card",
+      color: 0x2563eb,
+      url: "https://squareup.com/receipt/1",
+    });
+  });
+
+  it("keeps embeds inside Discord's limits", async () => {
+    const { alertEmbed } = await import("@/lib/team-alerts");
+    const embed = alertEmbed({ tone: "red", title: "x".repeat(300), lines: ["y".repeat(5000)] });
+    expect(embed.title).toHaveLength(256);
+    expect(embed.description).toHaveLength(4096);
+    expect(embed).not.toHaveProperty("url");
   });
 });

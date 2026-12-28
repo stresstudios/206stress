@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
 import { calendarReady } from "@/lib/availability/calendars";
 import { loadBookingDetails } from "@/lib/bookings";
-import { serviceLabel } from "@/lib/lark/notify";
+import { serviceLabel } from "@/lib/booking-detail";
 import { paymentSummary } from "@/lib/payment-summary";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";

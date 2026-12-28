@@ -1,6 +1,5 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { notifyDiscordBooking } from "./discord";
 import { emailCustomer } from "./email/customer";
 import { serverEnv, studioAddress } from "./env";
 import {
@@ -10,16 +9,15 @@ import {
   quoteReadyEmail,
 } from "./email/templates";
 import { createSessionEvent, type SessionEvent } from "./google/calendar";
+import { serviceLabel, type BookingDetail } from "./booking-detail";
+import { syncBookingToBase } from "./lark/notify";
 import {
   notifyBookingConfirmed,
   notifyPaymentConflict,
   notifyPaymentReceipt,
   notifyPaymentVoided,
   notifyQuoteSet,
-  serviceLabel,
-  syncBookingToBase,
-  type BookingDetail,
-} from "./lark/notify";
+} from "./team-alerts";
 import type { Booking, CalendarConnection, Profile, Service } from "./types";
 
 /** Minutes a slot is held while the customer completes checkout. */
@@ -82,7 +80,7 @@ export type PaymentOutcome = "recorded" | "confirmed" | "already_confirmed" | "c
 /**
  * Everything that follows a verified payment: calendar events for the team,
  * Lark messages, and the tracking sheet. Each step is independent and
- * best-effort; a Lark outage must never undo a confirmed booking.
+ * best-effort; a Discord or Lark outage must never undo a confirmed booking.
  */
 export async function runPaymentSideEffects(
   admin: SupabaseClient,
@@ -116,7 +114,6 @@ export async function runPaymentSideEffects(
     tasks.push(
       notifyBookingConfirmed(detail),
       addToCalendars(admin, detail),
-      notifyDiscordBooking(detail),
       // Square emails its own card receipt; this is the booking confirmation.
       emailCustomer(admin, detail, "confirmed", bookingConfirmedEmail),
     );

@@ -3,7 +3,7 @@ import { safeEqual } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { emailCustomer } from "@/lib/email/customer";
 import { sessionReminderEmail } from "@/lib/email/templates";
-import { postScheduleReminder } from "@/lib/lark/notify";
+import { postScheduleReminder } from "@/lib/team-alerts";
 import { longDate, sessionsOn } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/server";
 import { addDays, dateInTz } from "@/lib/time";

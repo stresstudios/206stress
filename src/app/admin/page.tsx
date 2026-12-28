@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
-import { serviceLabel } from "@/lib/lark/notify";
+import { serviceLabel } from "@/lib/booking-detail";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";

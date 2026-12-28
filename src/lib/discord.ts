@@ -1,6 +1,6 @@
 import "server-only";
 import { publicEnv, serverEnv } from "./env";
-import { serviceLabel, type BookingDetail } from "./lark/notify";
+import { serviceLabel, type BookingDetail } from "./booking-detail";
 import { formatPhone } from "./phone";
 import { formatMoney, formatWhen } from "./time";
 
@@ -54,7 +54,15 @@ export function testEmbed() {
   };
 }
 
-async function postToDiscord(url: string, embed: object): Promise<void> {
+/**
+ * Posts an embed to the Discord channel behind DISCORD_WEBHOOK_URL. Runs on
+ * the server only; the URL is never sent to the browser. Mentions are
+ * disabled so text a client types (e.g. "@everyone" in the notes) cannot
+ * ping the server.
+ */
+export async function postDiscordEmbed(embed: object): Promise<void> {
+  const url = serverEnv.discordWebhookUrl;
+  if (!url) throw new Error("DISCORD_WEBHOOK_URL is not set");
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -68,21 +76,7 @@ async function postToDiscord(url: string, embed: object): Promise<void> {
 
 /** Posts the sample embed. Returns false when no webhook is configured. */
 export async function sendDiscordTest(): Promise<boolean> {
-  const url = serverEnv.discordWebhookUrl;
-  if (!url) return false;
-  await postToDiscord(url, testEmbed());
-  return true;
-}
-
-/**
- * Posts a new booking to the Discord channel behind DISCORD_WEBHOOK_URL.
- * Runs on the server only; the URL is never sent to the browser. Mentions
- * are disabled so text a client types (e.g. "@everyone" in the notes)
- * cannot ping the server. Returns false when no webhook is configured.
- */
-export async function notifyDiscordBooking(d: BookingDetail): Promise<boolean> {
-  const url = serverEnv.discordWebhookUrl;
-  if (!url) return false;
-  await postToDiscord(url, bookingEmbed(d));
+  if (!serverEnv.discordWebhookUrl) return false;
+  await postDiscordEmbed(testEmbed());
   return true;
 }

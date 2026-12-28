@@ -7,7 +7,7 @@ import { BalancePayment } from "@/components/balance-payment";
 import { getSessionUser } from "@/lib/auth";
 import { loadBookingDetail } from "@/lib/bookings";
 import { publicEnv, squareConfig } from "@/lib/env";
-import { serviceLabel } from "@/lib/lark/notify";
+import { serviceLabel } from "@/lib/booking-detail";
 import { createAdminClient } from "@/lib/supabase/server";
 import { paymentSummary } from "@/lib/payment-summary";
 import { formatMoney, formatWhen } from "@/lib/time";

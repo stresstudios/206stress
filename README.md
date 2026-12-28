@@ -4,7 +4,8 @@ Online booking for Stress Studios, LLC. Clients pick a service from the price
 list, see only the times when every required team member is free, and lock
 the slot with a deposit or full payment. Work that has no fixed slot (mixing,
 mastering, music videos, reels) is taken as a paid request. The team gets
-confirmations, receipts and schedule reminders in Lark. Sign-in is by passkey.
+booking alerts, receipts and schedule reminders in Discord (and Lark, if set
+up). Sign-in is by email or phone code, passkey, or Google.
 
 **Stack:** Next.js 16 (App Router, TypeScript), Tailwind CSS 4, Supabase
 (Auth + Postgres), Google Calendar API, Square Web Payments SDK + Payments
@@ -32,7 +33,7 @@ poll booking status       POST /api/webhooks/square  <-   Square payment.updated
                           verify signature
                           record_square_payment()         status = confirmed
                           then, after responding:    ->   Google Calendar events for the team
-                                                     ->   Lark: confirmation + receipt cards
+                                                     ->   Discord (+ Lark): booking + receipt alerts
                                                      ->   Lark Base: tracking-sheet row
 ```
 
@@ -112,9 +113,9 @@ final master is done, a quoted price) can be settled two ways:
 
 For quote-priced work (mixing, reels), staff first set the final price on the
 same list. The deposit counts towards it, and the rest becomes the balance.
-Every change posts to the Lark finance channel and updates the tracking
-sheet. If a client pays online at the same moment staff mark it paid, the
-booking shows as overpaid on `/admin` and in Lark so the difference can be
+Every change posts to Discord (and the Lark finance channel, if set up) and
+updates the tracking sheet. If a client pays online at the same moment staff mark it paid, the
+booking shows as overpaid on `/admin` and in the alert so the difference can be
 refunded.
 
 ## Sign-in and accounts
@@ -183,10 +184,20 @@ request emails, with their pay links, take that role.
 ## Discord
 
 Set `DISCORD_WEBHOOK_URL` (Discord: channel settings > Integrations >
-Webhooks > New Webhook > Copy Webhook URL) to get a message for every new
-booking or request: client name, email / phone, session type, requested
-date and time, notes, and what was paid. It is posted from the server once
-Square confirms payment, so abandoned checkouts don't appear. The URL is read
+Webhooks > New Webhook > Copy Webhook URL) to get every team alert in one
+channel:
+
+- **New booking or request:** client name, email / phone, session type,
+  requested date and time, notes, and what was paid. Posted once Square
+  confirms payment, so abandoned checkouts don't appear.
+- **Payments:** online card payments and balances, and payments staff mark
+  as paid or remove, with a link to the Square receipt.
+- **Quotes:** when staff set the final price of quote-priced work.
+- **Refund needed:** money that arrived for a slot that was no longer free.
+- **Daily schedule:** the next day's sessions, at 01:00 UTC.
+
+`/admin` has a **Send test message** button to check the webhook. The same
+alerts also go to Lark when its webhooks are set (see setup step 6). The URL is read
 only on the server and never sent to the browser. Mentions are switched off,
 so "@everyone" in a client's notes can't ping the server.
 
@@ -290,7 +301,8 @@ column-privilege level; role changes go through the admin page.
    `{APP_URL}/api/webhooks/square` and copy its signature key. The URL
    registered must match `APP_URL` exactly, since it is part of the signature.
 
-6. **Lark.** Add a custom bot to each channel (bookings, finance, schedule)
+6. **Lark (optional).** Discord already gets every alert. To also use Lark,
+   add a custom bot to each channel (bookings, finance, schedule)
    and paste the webhook URLs into `.env.local`. One URL is enough to start;
    the others fall back to it. Optionally create a self-built app for:
    - **Tracking sheet:** a Base table with columns `Booking ID`, `Client`,
@@ -306,7 +318,7 @@ column-privilege level; role changes go through the admin page.
    Project Settings > Environment Variables (then redeploy).
 
 8. **Reminders.** `vercel.json` calls `/api/cron/reminders` daily at 01:00
-   UTC, posting the next day's sessions to Lark and emailing each client. Any scheduler works: send
+   UTC, posting the next day's sessions to Discord (and Lark) and emailing each client. Any scheduler works: send
    `Authorization: Bearer $CRON_SECRET`.
 
 ## Hosting

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publicEnv, serverEnv } from "../env";
-import { serviceLabel, type BookingDetail } from "../lark/notify";
+import { serviceLabel, type BookingDetail } from "../booking-detail";
 import { formatWhen } from "../time";
 import { emailConfigured, sendEmail } from "./send";
 import type { Email, EmailBooking } from "./templates";

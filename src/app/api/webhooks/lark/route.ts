@@ -2,7 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { safeEqual } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
 import { decryptEvent, larkApi, larkAppConfigured, verifyEventSignature } from "@/lib/lark/client";
-import { scheduleCard } from "@/lib/lark/notify";
+import { scheduleCard } from "@/lib/team-alerts";
 import { longDate, sessionsOn } from "@/lib/schedule";
 import { createAdminClient } from "@/lib/supabase/server";
 import { addDays, dateInTz } from "@/lib/time";
@@ -28,7 +28,7 @@ interface LarkEnvelope {
  * "schedule" (or "schedule tomorrow") and it replies with the day's sessions.
  *
  * Outbound posts (confirmations, receipts, reminders) do not come through
- * here; see src/lib/lark/notify.ts.
+ * here; see src/lib/team-alerts.ts.
  */
 export async function POST(request: NextRequest) {
   const { encryptKey, verificationToken } = serverEnv.lark;
