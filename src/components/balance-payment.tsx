@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatMoney } from "@/lib/time";
-import { useSquareCard, type SquareConfig } from "./use-square-card";
+import { PaymentOptions } from "./payment-options";
+import { useSquareCard, type PayMethod, type SquareConfig } from "./use-square-card";
 
 interface Props {
   bookingId: string;
@@ -13,9 +13,6 @@ interface Props {
   currency: string;
   square: SquareConfig;
 }
-
-const button =
-  "cursor-pointer rounded-md bg-forest px-5 py-2.5 text-sm font-medium text-white hover:bg-forest-deep disabled:cursor-not-allowed disabled:opacity-50";
 
 const ERRORS: Record<string, string> = {
   amount_changed: "Your balance has changed since this page loaded. Refresh to see the new amount.",
@@ -28,13 +25,20 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
   const [phase, setPhase] = useState<"pay" | "confirming" | "paid" | "delayed">("pay");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { cardEl, cardReady, loadError, tokenize } = useSquareCard(phase === "pay", square);
+  const { cardEl, googlePayEl, cardReady, wallets, loadError, tokenize } = useSquareCard(
+    phase === "pay",
+    square,
+    amountCents,
+    currency,
+  );
 
-  async function pay() {
+  async function pay(method: PayMethod) {
+    // Start tokenizing first: Apple Pay only opens straight from the tap.
+    const pending = tokenize(method);
     setBusy(true);
     setError(null);
     try {
-      const token = await tokenize();
+      const token = await pending;
       if ("error" in token) {
         setError(token.error);
         return;
@@ -105,16 +109,18 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
   }
 
   return (
-    <div className="space-y-5">
-      <div ref={cardEl} className="min-h-[90px]" />
-      {(error || loadError) && (
-        <p role="alert" className="text-sm text-red-700">
-          {error || loadError}
-        </p>
-      )}
-      <button type="button" onClick={pay} disabled={busy || !cardReady} className={button}>
-        {busy ? "Processing…" : `Pay ${formatMoney(amountCents, currency)}`}
-      </button>
+    <div className="max-w-md">
+      <PaymentOptions
+        cardEl={cardEl}
+        googlePayEl={googlePayEl}
+        cardReady={cardReady}
+        wallets={wallets}
+        busy={busy}
+        error={error || loadError}
+        amountCents={amountCents}
+        currency={currency}
+        onPay={pay}
+      />
     </div>
   );
 }

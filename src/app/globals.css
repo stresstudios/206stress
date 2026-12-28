@@ -27,3 +27,10 @@ body {
   outline: 2px solid var(--color-leaf);
   outline-offset: 2px;
 }
+
+/* Apple's own Apple Pay button (Safari only; hidden elsewhere by the code). */
+.apple-pay-button {
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: pay;
+  -apple-pay-button-style: black;
+}

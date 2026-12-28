@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { maxHoursFor, priceFor, priceLabel } from "@/lib/pricing";
 import { formatMoney, formatRange } from "@/lib/time";
 import type { PaymentOption, Service, ServiceAddon } from "@/lib/types";
-import { useSquareCard, type SquareConfig } from "./use-square-card";
+import { PaymentOptions } from "./payment-options";
+import { useSquareCard, type PayMethod, type SquareConfig } from "./use-square-card";
 
 interface Slot {
   start: string;
@@ -143,14 +144,21 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
     }
   }
 
-  const { cardEl, cardReady, loadError, tokenize } = useSquareCard(phase === "pay", square);
+  const { cardEl, googlePayEl, cardReady, wallets, loadError, tokenize } = useSquareCard(
+    phase === "pay",
+    square,
+    hold?.amountDueCents ?? 0,
+    hold?.currency ?? "usd",
+  );
 
-  async function pay() {
-    if (!hold || !cardReady) return;
+  async function pay(method: PayMethod) {
+    if (!hold) return;
+    // Start tokenizing first: Apple Pay only opens straight from the tap.
+    const pending = tokenize(method);
     setBusy(true);
     setError(null);
     try {
-      const token = await tokenize();
+      const token = await pending;
       if ("error" in token) {
         setError(token.error);
         return;
@@ -261,15 +269,17 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
           </p>
           {when && <p className="mt-1 text-xs text-bark">This time is held for you for 15 minutes.</p>}
         </div>
-        <div ref={cardEl} className="min-h-[90px]" />
-        {(error || loadError) && (
-          <p role="alert" className="text-sm text-red-700">
-            {error || loadError}
-          </p>
-        )}
-        <button type="button" onClick={pay} disabled={busy || !cardReady} className={button}>
-          {busy ? "Processing…" : `Pay ${formatMoney(hold.amountDueCents, hold.currency)}`}
-        </button>
+        <PaymentOptions
+          cardEl={cardEl}
+          googlePayEl={googlePayEl}
+          cardReady={cardReady}
+          wallets={wallets}
+          busy={busy}
+          error={error || loadError}
+          amountCents={hold.amountDueCents}
+          currency={hold.currency}
+          onPay={pay}
+        />
         <p className="text-xs text-bark">
           By paying you agree to our{" "}
           <Link href="/terms#3-cancellations" className="underline hover:text-ink">
