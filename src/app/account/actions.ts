@@ -56,3 +56,28 @@ export async function updateProfile(_prev: ProfileState, formData: FormData): Pr
   revalidatePath("/account");
   return { ok: true };
 }
+
+/**
+ * After a sign-in email or phone is added or changed, copies it into the
+ * profile's contact details: the sign-in phone always, the email only when
+ * the profile has none yet (people may want receipts at another address).
+ */
+export async function syncContactFromLogin(): Promise<void> {
+  const {
+    data: { user: authUser },
+  } = await (await createClient()).auth.getUser();
+  if (!authUser) return;
+  const admin = createAdminClient();
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("email")
+    .eq("id", authUser.id)
+    .maybeSingle();
+  const update: { phone?: string; email?: string } = {};
+  if (authUser.phone) update.phone = `+${authUser.phone.replace(/^\+/, "")}`;
+  if (authUser.email && !profile?.email) update.email = authUser.email.toLowerCase();
+  if (Object.keys(update).length) {
+    await admin.from("profiles").update(update).eq("id", authUser.id);
+  }
+  revalidatePath("/account");
+}

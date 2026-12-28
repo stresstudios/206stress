@@ -35,6 +35,10 @@ export const publicEnv = {
   },
 };
 
+/** Shown as the location on sessions added to clients' calendars. */
+export const studioAddress = () =>
+  process.env.STUDIO_ADDRESS || "Stress Studios, 918 S Horton St STE 809, Seattle, WA";
+
 /**
  * Square settings for the card form, or null when online payment isn't fully
  * set up yet (public IDs plus the server-side keys that take the charge and

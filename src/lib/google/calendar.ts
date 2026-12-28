@@ -7,10 +7,10 @@ import { GoogleAuthError, refreshAccessToken } from "./oauth";
 
 const API = "https://www.googleapis.com/calendar/v3";
 
-/** Thrown when a staff calendar cannot be read; availability fails closed. */
+/** Thrown when a calendar cannot be read; availability fails closed. */
 export class CalendarUnavailableError extends Error {
   constructor(
-    public staffId: string,
+    public userId: string,
     message: string,
   ) {
     super(message);
@@ -20,7 +20,7 @@ export class CalendarUnavailableError extends Error {
 /**
  * A usable access token for this connection, refreshing and persisting it
  * when the cached one is missing or about to expire. A revoked grant
- * deactivates the connection so the staff member is prompted to re-link.
+ * deactivates the connection so its owner is prompted to reconnect it.
  */
 export async function getAccessToken(
   admin: SupabaseClient,
@@ -34,31 +34,31 @@ export async function getAccessToken(
   try {
     const tokens = await refreshAccessToken(decryptSecret(conn.refresh_token_enc));
     await admin
-      .from("staff_calendar_connections")
+      .from("calendar_connections")
       .update({
         access_token_enc: encryptSecret(tokens.access_token),
         access_token_expires_at: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
         last_error: null,
       })
-      .eq("staff_id", conn.staff_id);
+      .eq("id", conn.id);
     return tokens.access_token;
   } catch (err) {
     const revoked = err instanceof GoogleAuthError && err.code === "invalid_grant";
     await admin
-      .from("staff_calendar_connections")
+      .from("calendar_connections")
       .update({
         last_error: err instanceof Error ? err.message : String(err),
         ...(revoked ? { is_active: false } : {}),
       })
-      .eq("staff_id", conn.staff_id);
+      .eq("id", conn.id);
     throw new CalendarUnavailableError(
-      conn.staff_id,
+      conn.user_id,
       revoked ? "Google access was revoked; calendar must be re-linked" : "Token refresh failed",
     );
   }
 }
 
-/** Busy blocks across all of one staff member's selected calendars. */
+/** Busy blocks across the calendars selected on one connection. */
 export async function fetchBusy(
   admin: SupabaseClient,
   conn: CalendarConnection,
@@ -77,7 +77,7 @@ export async function fetchBusy(
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new CalendarUnavailableError(conn.staff_id, `Google freeBusy returned ${res.status}`);
+    throw new CalendarUnavailableError(conn.user_id, `Google freeBusy returned ${res.status}`);
   }
 
   const json = (await res.json()) as {
@@ -94,7 +94,7 @@ export async function fetchBusy(
     // partial answer as no answer.
     if (!cal || cal.errors?.length) {
       throw new CalendarUnavailableError(
-        conn.staff_id,
+        conn.user_id,
         `Calendar ${id} unreadable: ${cal?.errors?.[0]?.reason ?? "missing from response"}`,
       );
     }
@@ -107,16 +107,23 @@ export async function fetchBusy(
 
 export interface SessionEvent {
   bookingId: string;
-  staffId: string;
   summary: string;
   description: string;
+  location?: string;
   startsAt: string;
   endsAt: string;
 }
 
+/** Same id on every retry, so an event is never added twice. */
+export function sessionEventId(bookingId: string, userId: string): string {
+  // Google event ids are base32hex; UUID hex digits are a subset of that.
+  return `${bookingId}${userId}`.replace(/-/g, "");
+}
+
 /**
- * Puts a confirmed session on a staff member's primary calendar. The event
- * id is derived from the booking and staff ids, so retries cannot duplicate.
+ * Puts a confirmed session on the connected account's primary calendar. The
+ * event id is derived from the booking and the calendar owner, so retries
+ * (and re-linking the same account) cannot duplicate it.
  */
 export async function createSessionEvent(
   admin: SupabaseClient,
@@ -124,8 +131,7 @@ export async function createSessionEvent(
   ev: SessionEvent,
 ): Promise<string> {
   const token = await getAccessToken(admin, conn);
-  // Google event ids are base32hex; UUID hex digits are a subset of that.
-  const id = `${ev.bookingId}${ev.staffId}`.replace(/-/g, "");
+  const id = sessionEventId(ev.bookingId, conn.user_id);
   const res = await fetch(`${API}/calendars/primary/events`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -133,6 +139,7 @@ export async function createSessionEvent(
       id,
       summary: ev.summary,
       description: ev.description,
+      ...(ev.location ? { location: ev.location } : {}),
       start: { dateTime: ev.startsAt },
       end: { dateTime: ev.endsAt },
     }),

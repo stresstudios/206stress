@@ -2,13 +2,14 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { notifyDiscordBooking } from "./discord";
 import { emailCustomer } from "./email/customer";
+import { serverEnv, studioAddress } from "./env";
 import {
   balanceRequestEmail,
   bookingConfirmedEmail,
   paymentReceiptEmail,
   quoteReadyEmail,
 } from "./email/templates";
-import { createSessionEvent } from "./google/calendar";
+import { createSessionEvent, type SessionEvent } from "./google/calendar";
 import {
   notifyBookingConfirmed,
   notifyPaymentConflict,
@@ -114,7 +115,7 @@ export async function runPaymentSideEffects(
   if (outcome === "confirmed") {
     tasks.push(
       notifyBookingConfirmed(detail),
-      addToStaffCalendars(admin, detail),
+      addToCalendars(admin, detail),
       notifyDiscordBooking(detail),
       // Square emails its own card receipt; this is the booking confirmation.
       emailCustomer(admin, detail, "confirmed", bookingConfirmedEmail),
@@ -212,49 +213,113 @@ export async function runStaffChangeSideEffects(
   await settle(bookingId, tasks);
 }
 
-async function addToStaffCalendars(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
+function sessionEvent(detail: BookingDetail, forStaff: boolean): SessionEvent | null {
   const { booking } = detail;
-  const { starts_at: startsAt, ends_at: endsAt } = booking;
-  if (!startsAt || !endsAt) return; // request-type booking: nothing to put on a calendar
+  if (!booking.starts_at || !booking.ends_at) return null; // request-type booking: no time slot
+  const base = { bookingId: booking.id, startsAt: booking.starts_at, endsAt: booking.ends_at };
+  if (forStaff) {
+    return {
+      ...base,
+      summary: `${serviceLabel(detail)}: ${detail.customerName}`,
+      description: [
+        `Client: ${detail.customerName}${detail.customerEmail ? ` <${detail.customerEmail}>` : ""}`,
+        detail.customerPhone ? `Phone: ${detail.customerPhone}` : null,
+        booking.notes ? `Notes: ${booking.notes}` : null,
+        `Booking ${booking.id}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    };
+  }
+  return {
+    ...base,
+    summary: `${serviceLabel(detail)} at Stress Studios`,
+    location: studioAddress(),
+    description: [
+      `Your ${serviceLabel(detail)} session at Stress Studios.`,
+      `Booking details: ${serverEnv.appUrl}/dashboard`,
+    ].join("\n"),
+  };
+}
+
+/**
+ * Adds a confirmed session to every connected calendar that wants sessions:
+ * the staff running it, and the client who booked it. Best-effort; a failed
+ * calendar never blocks the booking.
+ */
+async function addToCalendars(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
+  const { booking } = detail;
+  if (!booking.starts_at || !booking.ends_at) return;
   const { data: staff } = await admin
     .from("booking_staff")
     .select("staff_id")
     .eq("booking_id", booking.id);
-  const staffIds = (staff ?? []).map((s) => s.staff_id as string);
-  if (!staffIds.length) return;
+  const staffIds = new Set((staff ?? []).map((s) => s.staff_id as string));
+  const owners = [...staffIds, booking.customer_id].filter(Boolean) as string[];
 
   const { data: conns } = await admin
-    .from("staff_calendar_connections")
+    .from("calendar_connections")
     .select("*")
-    .in("staff_id", staffIds)
+    .in("user_id", owners)
+    .eq("add_sessions", true)
     .eq("is_active", true);
 
   const results = await Promise.allSettled(
     ((conns ?? []) as CalendarConnection[]).map(async (conn) => {
-      const eventId = await createSessionEvent(admin, conn, {
-        bookingId: booking.id,
-        staffId: conn.staff_id,
-        summary: `${serviceLabel(detail)}: ${detail.customerName}`,
-        description: [
-          `Client: ${detail.customerName}${detail.customerEmail ? ` <${detail.customerEmail}>` : ""}`,
-          detail.customerPhone ? `Phone: ${detail.customerPhone}` : null,
-          booking.notes ? `Notes: ${booking.notes}` : null,
-          `Booking ${booking.id}`,
-        ]
-          .filter(Boolean)
-          .join("\n"),
-        startsAt,
-        endsAt,
-      });
-      await admin
-        .from("booking_staff")
-        .update({ google_event_id: eventId })
-        .eq("booking_id", booking.id)
-        .eq("staff_id", conn.staff_id);
+      const isStaff = staffIds.has(conn.user_id);
+      const ev = sessionEvent(detail, isStaff);
+      if (!ev) return;
+      const eventId = await createSessionEvent(admin, conn, ev);
+      if (isStaff) {
+        await admin
+          .from("booking_staff")
+          .update({ google_event_id: eventId })
+          .eq("booking_id", booking.id)
+          .eq("staff_id", conn.user_id);
+      }
     }),
   );
   for (const r of results) {
     if (r.status === "rejected") console.error("[calendar event]", booking.id, r.reason);
+  }
+}
+
+/**
+ * Right after someone connects a calendar: adds their upcoming confirmed
+ * sessions to it (the ones they run, or the ones they booked).
+ */
+export async function addUpcomingSessions(
+  admin: SupabaseClient,
+  conn: CalendarConnection,
+): Promise<void> {
+  if (!conn.add_sessions || !conn.is_active) return;
+  const now = new Date().toISOString();
+  const { data: running } = await admin
+    .from("booking_staff")
+    .select("booking_id")
+    .eq("staff_id", conn.user_id)
+    .eq("active", true);
+  const runningIds = new Set((running ?? []).map((r) => r.booking_id as string));
+  const filters = [`customer_id.eq.${conn.user_id}`];
+  if (runningIds.size) filters.push(`id.in.(${[...runningIds].join(",")})`);
+  const { data } = await admin
+    .from("bookings")
+    .select("*")
+    .eq("status", "confirmed")
+    .not("starts_at", "is", null)
+    .gte("ends_at", now)
+    .or(filters.join(","))
+    .order("starts_at")
+    .limit(50);
+  const details = await loadBookingDetails(admin, (data ?? []) as Booking[]);
+  const results = await Promise.allSettled(
+    details.map((d) => {
+      const ev = sessionEvent(d, runningIds.has(d.booking.id));
+      return ev ? createSessionEvent(admin, conn, ev) : Promise.resolve("");
+    }),
+  );
+  for (const r of results) {
+    if (r.status === "rejected") console.error("[calendar backfill]", conn.id, r.reason);
   }
 }
 

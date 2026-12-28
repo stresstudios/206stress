@@ -119,20 +119,47 @@ refunded.
 
 ## Sign-in and accounts
 
-Passkeys (Supabase Auth's WebAuthn support) are the sign-in method; there are
-no passwords. To create an account, or to get into one from a device without
-its passkey, the customer first proves who they are:
+There are no passwords. `/login` offers four ways in, and the first time any
+of them is used it creates the account:
 
-1. **Email (default).** Supabase emails a one-time link.
-2. **Phone number.** Supabase texts a 6-digit code. Set
-   `NEXT_PUBLIC_PHONE_SIGN_IN=true` once an SMS provider is connected to show
-   this option first.
+1. **Passkey** (Supabase Auth's WebAuthn support): Face ID, Touch ID, Windows
+   Hello, a phone or a security key.
+2. **Google** (Supabase's Google provider).
+3. **Email code.** Supabase emails a 6-digit code (the email also carries a
+   link, which works on the same device).
+4. **Phone code.** Supabase texts a 6-digit code.
 
-Both land on `/account/passkey`, which asks new accounts for their name and
-a contact email (where receipts and quotes go), then creates a passkey.
-`/account` is where customers later edit their details and add or remove
-passkeys. A phone number used to sign up is the account's identity and can't
-be edited there.
+New accounts land on `/account/passkey`, which asks for their name and a
+contact email (where receipts and quotes go), then offers a passkey.
+
+`/account` is where people manage everything later:
+
+- **Your details:** name, contact email and phone.
+- **Sign-in methods:** add or change the sign-in email or phone (confirmed
+  with a code) and connect or disconnect Google. Google can only be removed
+  while another way in exists.
+- **Passkeys:** add or remove them.
+- **Google Calendars:** see below.
+
+## Google Calendars
+
+Anyone can connect one or more Google accounts from `/account` (staff can
+also use `/admin`). Each connection has switches:
+
+- **Add my sessions** (everyone): confirmed sessions are put on that
+  calendar. Customers get "Session at Stress Studios" with the studio
+  address; staff get the client's name, contact details and notes.
+  Connecting a calendar also adds sessions that are already booked.
+- **Block bookings when I'm busy** (staff only): busy times on that calendar
+  hide clashing slots. Only busy/free blocks are read, never event details.
+
+A staff member can be booked only when at least one of their calendars
+blocks bookings and none of those calendars needs reconnecting (the site
+fails closed rather than risk a double booking). Admins see everyone's
+connections under "Team calendars" on `/admin` and can remove a stale one.
+
+Tokens are encrypted (AES-256-GCM, `TOKEN_ENCRYPTION_KEY`) in
+`calendar_connections`, which only the server can read.
 
 ## Customer emails
 
@@ -197,9 +224,9 @@ tests/                      availability, pricing, balance, time-zone and webhoo
 
 | Role       | Can                                                                 |
 | ---------- | ------------------------------------------------------------------- |
-| `customer` | Book and pay, see their own bookings and payments                    |
-| `employee` | Also: link a Google Calendar, see all bookings and their own sessions, mark balances paid and set quoted prices on `/admin` |
-| `admin`    | Also: undo a payment marked by mistake, add and remove team members, set session length limits, edit services and staff assignments |
+| `customer` | Book and pay, see their own bookings and payments, add sessions to their Google Calendar |
+| `employee` | Also: block bookings with their Google Calendars, see all bookings and their own sessions, mark balances paid and set quoted prices on `/admin` |
+| `admin`    | Also: undo a payment marked by mistake, add and remove team members, see and remove team calendar connections, set session length limits, edit services and staff assignments |
 
 Roles live in `profiles.role` and are enforced twice: by row level security in
 Postgres, and by `requireRole()` in every route handler. New sign-ups are
@@ -220,13 +247,21 @@ column-privilege level; role changes go through the admin page.
 
 2. **Supabase.** Create a project, run every file in `supabase/migrations/`
    in order (SQL editor or `supabase db push`), then run `supabase/seed.sql`.
-   Add `{APP_URL}/auth/callback` to Auth > URL Configuration > Redirect URLs.
-   Phone sign-in is optional: under Authentication > Sign In / Providers,
-   enable **Phone** and connect an SMS provider (Twilio, MessageBird, Vonage
-   or Textlocal), then set `NEXT_PUBLIC_PHONE_SIGN_IN=true`.
-   Under Authentication > Passkeys, enable passkey authentication and set the
-   Relying Party ID to the site's bare domain (`madebystress.com`) and the origin to `APP_URL`. Choose the domain before
-   launch: changing the Relying Party ID later invalidates every passkey.
+   Then, under Authentication:
+   - **URL Configuration:** set Site URL to `APP_URL` and add
+     `{APP_URL}/auth/callback` to Redirect URLs.
+   - **Sign In / Providers:** enable **Google** (an OAuth client whose
+     redirect URI is `https://<project>.supabase.co/auth/v1/callback`), and
+     **Allow manual linking** so people can connect Google to an existing
+     account. For phone codes, enable **Phone** and connect an SMS provider
+     (Twilio, MessageBird, Vonage or Textlocal).
+   - **Emails > Templates:** add `{{ .Token }}` to the Magic Link, Confirm
+     signup and Change email address templates so the email includes the
+     6-digit code.
+   - **Passkeys:** enable passkey authentication and set the Relying Party ID
+     to the site's bare domain (`madebystress.com`) and the origin to
+     `APP_URL`. Choose the domain before launch: changing the Relying Party
+     ID later invalidates every passkey.
 
 3. **First admin.** Sign in once through `/login`, then in the SQL editor:
 
@@ -238,15 +273,16 @@ column-privilege level; role changes go through the admin page.
    by the email or phone they used. (The admin page lists only the team;
    customers appear there only through their bookings.) Then, under
    "Who runs each session", tick who must be free for each calendar-booked
-   service. Each person ticked also has to link their Google Calendar from
-   their dashboard before that service can be booked.
+   service. Each person ticked also has to connect a Google Calendar (from
+   `/account` or `/admin`) before that service can be booked.
 
 4. **Google.** In Google Cloud, enable the Calendar API and create an OAuth
    client (Web application) with redirect URI
-   `{APP_URL}/api/google/oauth/callback`. Each staff member then links their
-   calendar from `/dashboard`. Scopes requested: `calendar.freebusy` (busy
-   blocks only, never event details) and `calendar.events` (to add confirmed
-   sessions).
+   `{APP_URL}/api/google/oauth/callback`. Scopes requested: `calendar.events`
+   (everyone, to add confirmed sessions) and `calendar.freebusy` (staff only:
+   busy blocks, never event details). `calendar.events` is a sensitive scope:
+   until the OAuth consent screen is published and verified by Google, only
+   the test users listed on it can connect.
 
 5. **Square.** Create an application, copy the application id, location id
    and access token. Under Webhooks, add a subscription for

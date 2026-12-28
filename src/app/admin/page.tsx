@@ -15,7 +15,13 @@ import {
   type Profile,
   type Service,
 } from "@/lib/types";
+import {
+  CalendarConnections,
+  CalendarNotice,
+  DisconnectButton,
+} from "@/components/calendar-connections";
 import { QuoteForm } from "@/components/quote-form";
+import { calendarReady } from "@/lib/availability/calendars";
 import { formatPhone } from "@/lib/phone";
 import {
   addTeamMember,
@@ -61,12 +67,17 @@ const input = "rounded-md border border-edge bg-field px-2 py-1 text-ink";
 const smallButton =
   "cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf";
 
-async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
+async function Admin({
+  searchParams,
+}: {
+  searchParams: Promise<{ notice?: string; calendar?: string }>;
+}) {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/admin");
   if (!isStaff(user)) redirect("/dashboard");
   const isAdmin = user.role === "admin";
-  const notice = NOTICES[(await searchParams).notice ?? ""];
+  const params = await searchParams;
+  const notice = NOTICES[params.notice ?? ""];
 
   const admin = createAdminClient();
   const [
@@ -87,7 +98,10 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
       .order("role", { ascending: false })
       .order("email")
       .limit(200),
-    admin.from("staff_calendar_connections").select("staff_id, is_active"),
+    admin
+      .from("calendar_connections")
+      .select("id, user_id, google_email, check_conflicts, add_sessions, is_active, last_error")
+      .order("created_at"),
     admin
       .from("bookings")
       .select("*")
@@ -130,8 +144,14 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
     set.add(r.staff_id as string);
     assigned.set(r.service_id as string, set);
   }
+  const allConns = connsRes.data ?? [];
+  const connsByUser = new Map<string, typeof allConns>();
+  for (const c of allConns) {
+    connsByUser.set(c.user_id, [...(connsByUser.get(c.user_id) ?? []), c]);
+  }
+  // "Linked" here means bookable: at least one working calendar that blocks bookings.
   const linked = new Map(
-    (connsRes.data ?? []).map((c) => [c.staff_id as string, c.is_active as boolean]),
+    profiles.map((p) => [p.id, calendarReady(p.id, connsByUser.get(p.id) ?? [])]),
   );
   const bookings = await loadBookingDetails(admin, (bookingsRes.data ?? []) as Booking[]);
   const requests = await loadBookingDetails(admin, (requestsRes.data ?? []) as Booking[]);
@@ -391,6 +411,70 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
         )}
       </section>
 
+      <section className="space-y-3">
+        <h2 id="calendars" className="font-medium text-ink">
+          Google Calendars
+        </h2>
+        <CalendarNotice status={params.calendar} />
+        <CalendarConnections user={user} returnPath="/admin" />
+        {isAdmin && (
+          <div className="space-y-2 pt-2">
+            <h3 className="text-sm font-medium text-ink">Team calendars</h3>
+            <ul className="divide-y divide-edge rounded-lg border border-edge">
+              {profiles
+                .filter((p) => p.is_active)
+                .map((p) => {
+                  const conns = connsByUser.get(p.id) ?? [];
+                  return (
+                    <li key={p.id} className="space-y-2 p-4 text-sm">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <p className="text-ink">{p.full_name || p.email}</p>
+                        <p className={linked.get(p.id) ? "text-leaf" : "text-red-700"}>
+                          {linked.get(p.id) ? "Bookable" : "Can't be booked yet"}
+                        </p>
+                      </div>
+                      {conns.length ? (
+                        <ul className="space-y-1">
+                          {conns.map((c) => (
+                            <li
+                              key={c.id}
+                              className="flex flex-wrap items-center justify-between gap-2 text-bark"
+                            >
+                              <span>
+                                {c.google_email} ·{" "}
+                                {[
+                                  c.check_conflicts && "blocks bookings",
+                                  c.add_sessions && "gets sessions",
+                                ]
+                                  .filter(Boolean)
+                                  .join(", ") || "connected only"}
+                                {!c.is_active && (
+                                  <span className="text-red-700"> · needs reconnecting</span>
+                                )}
+                              </span>
+                              {p.id !== user.id && (
+                                <DisconnectButton
+                                  connectionId={c.id}
+                                  returnPath="/admin"
+                                  label="Remove"
+                                />
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-bark">
+                          No calendar connected. They can connect one from their account page.
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+        )}
+      </section>
+
       {isAdmin && (
         <>
           <section className="space-y-3">
@@ -400,8 +484,8 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
             <p className="text-sm text-bark">
               Tick everyone who has to be there. Customers only see times when all of them are free
               on their Google Calendars, and each of them gets the booking on their calendar. A
-              service with nobody ticked, or with someone whose calendar isn&apos;t linked,
-              can&apos;t be booked.
+              service with nobody ticked, or with someone who has no calendar set to block
+              bookings, can&apos;t be booked.
             </p>
             <ul className="divide-y divide-edge rounded-lg border border-edge">
               {slotServices.map((s) => {
@@ -414,7 +498,7 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                     : unlinked.length
                       ? `Not bookable: waiting on ${unlinked
                           .map((p) => p.full_name || p.email)
-                          .join(", ")} to link a calendar`
+                          .join(", ")} to connect a calendar`
                       : "Bookable";
                 return (
                   <li key={s.id} className="space-y-3 p-4 text-sm">
@@ -438,7 +522,7 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                           <span>
                             {p.full_name || p.email}
                             {!linked.get(p.id) && (
-                              <span className="text-bark"> (calendar not linked)</span>
+                              <span className="text-bark"> (no calendar blocking bookings)</span>
                             )}
                           </span>
                         </label>
@@ -515,7 +599,7 @@ async function Admin({ searchParams }: { searchParams: Promise<{ notice?: string
                     <p className="text-ink">{p.full_name || p.email}</p>
                     <p className="text-bark">
                       {[p.email, formatPhone(p.phone)].filter(Boolean).join(" · ")} · calendar{" "}
-                      {linked.get(p.id) ? "linked" : "not linked"}
+                      {linked.get(p.id) ? "ready" : "not ready"}
                     </p>
                   </div>
                   <form action={setUserRole} className="flex items-center gap-2">

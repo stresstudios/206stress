@@ -1,27 +1,43 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { getSessionUser, isStaff } from "@/lib/auth";
+import { addUpcomingSessions } from "@/lib/bookings";
 import { encryptSecret, safeEqual, verifyPayload } from "@/lib/crypto";
 import { serverEnv } from "@/lib/env";
-import { emailFromIdToken, exchangeCode } from "@/lib/google/oauth";
+import {
+  EVENTS_SCOPE,
+  FREEBUSY_SCOPE,
+  emailFromIdToken,
+  exchangeCode,
+} from "@/lib/google/oauth";
+import { calendarAnchor, safeReturnPath, type ReturnPath } from "@/lib/google/return-path";
 import { createAdminClient } from "@/lib/supabase/server";
+import type { CalendarConnection } from "@/lib/types";
 
 const NONCE_COOKIE = "g_oauth_nonce";
 
-function back(status: string) {
-  const res = NextResponse.redirect(`${serverEnv.appUrl}/dashboard?calendar=${status}`);
+function back(ret: ReturnPath, status: string) {
+  const res = NextResponse.redirect(
+    `${serverEnv.appUrl}${ret}?calendar=${status}${calendarAnchor(ret)}`,
+  );
   res.cookies.delete({ name: NONCE_COOKIE, path: "/api/google/oauth" });
   return res;
 }
 
-/** GET /api/google/oauth/callback — stores the staff member's encrypted tokens. */
+/**
+ * GET /api/google/oauth/callback — stores the encrypted tokens for one
+ * Google account. Connecting the same account again refreshes it in place.
+ */
 export async function GET(request: NextRequest) {
-  const user = await requireRole("employee", "admin");
-  if (user instanceof NextResponse) return user;
-
   const params = request.nextUrl.searchParams;
-  if (params.get("error")) return back("denied");
+  const state = verifyPayload<{ uid: string; nonce: string; ret: string; exp: number }>(
+    params.get("state") ?? "",
+  );
+  const ret = safeReturnPath(state?.ret);
 
-  const state = verifyPayload<{ uid: string; nonce: string; exp: number }>(params.get("state") ?? "");
+  const user = await getSessionUser();
+  if (!user) return NextResponse.redirect(`${serverEnv.appUrl}/login?next=${ret}`);
+  if (params.get("error")) return back(ret, "denied");
+
   const nonce = request.cookies.get(NONCE_COOKIE)?.value ?? "";
   const code = params.get("code");
   if (
@@ -31,32 +47,62 @@ export async function GET(request: NextRequest) {
     state.uid !== user.id ||
     !safeEqual(state.nonce, nonce)
   ) {
-    return back("invalid_state");
+    return back(ret, "invalid_state");
   }
 
   try {
     const tokens = await exchangeCode(code);
     const granted = tokens.scope?.split(" ") ?? [];
-    if (!tokens.refresh_token || !granted.some((s) => s.endsWith("/auth/calendar.freebusy"))) {
-      // The user unticked calendar access on the consent screen.
-      return back("missing_permission");
+    const staff = isStaff(user);
+    const canAdd = granted.includes(EVENTS_SCOPE);
+    const canCheck = granted.includes(FREEBUSY_SCOPE);
+    // Staff need free/busy so bookings avoid their events; everyone needs
+    // event access, since adding sessions is the point for customers.
+    if (!tokens.refresh_token || !canAdd || (staff && !canCheck)) {
+      return back(ret, "missing_permission");
     }
 
-    const { error } = await createAdminClient()
-      .from("staff_calendar_connections")
-      .upsert({
-        staff_id: user.id,
-        google_email: emailFromIdToken(tokens.id_token) ?? user.email ?? "unknown",
-        refresh_token_enc: encryptSecret(tokens.refresh_token),
-        access_token_enc: encryptSecret(tokens.access_token),
-        access_token_expires_at: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
-        is_active: true,
-        last_error: null,
-      });
+    const admin = createAdminClient();
+    const googleEmail = emailFromIdToken(tokens.id_token) ?? user.email ?? "unknown";
+    const { data: existing } = await admin
+      .from("calendar_connections")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("google_email", googleEmail)
+      .maybeSingle();
+
+    const { data: conn, error } = await admin
+      .from("calendar_connections")
+      .upsert(
+        {
+          user_id: user.id,
+          google_email: googleEmail,
+          refresh_token_enc: encryptSecret(tokens.refresh_token),
+          access_token_enc: encryptSecret(tokens.access_token),
+          access_token_expires_at: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
+          is_active: true,
+          last_error: null,
+          can_check: canCheck,
+          // A new staff calendar blocks bookings by default; reconnecting
+          // keeps whatever the person chose before (if still permitted).
+          ...(existing
+            ? canCheck
+              ? {}
+              : { check_conflicts: false }
+            : { check_conflicts: staff && canCheck, add_sessions: true }),
+        },
+        { onConflict: "user_id,google_email" },
+      )
+      .select("*")
+      .single();
     if (error) throw new Error(error.message);
-    return back("linked");
+
+    await addUpcomingSessions(admin, conn as CalendarConnection).catch((err) =>
+      console.error("[google oauth callback] backfill", err),
+    );
+    return back(ret, existing ? "renewed" : "linked");
   } catch (err) {
     console.error("[google oauth callback]", err);
-    return back("error");
+    return back(ret, "error");
   }
 }

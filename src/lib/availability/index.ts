@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { publicEnv } from "../env";
 import { fetchBusy } from "../google/calendar";
 import { maxHoursFor } from "../pricing";
+import { conflictCalendarsFor } from "./calendars";
 import { dateInTz, localDayBounds } from "../time";
 import type { CalendarConnection, Service } from "../types";
 import { consolidateBusy, generateSlots, type Interval } from "./intervals";
@@ -34,8 +35,8 @@ export interface AvailabilityResult {
  * `hours` is the session length for hourly services and ignored otherwise.
  *
  * For every staff member the service requires, busy time is gathered from two
- * sources: their own Google Calendar (via Freebusy, with their own OAuth
- * grant) and bookings already held or confirmed in this platform. All of it is
+ * sources: every Google Calendar they've set to block bookings (via Freebusy,
+ * with that account's own OAuth grant) and bookings already held or confirmed in this platform. All of it is
  * unioned into one busy list, and a slot is offered only if it avoids that
  * union entirely, i.e. only when every required person is free.
  *
@@ -43,8 +44,8 @@ export interface AvailabilityResult {
  * the date (every SLOT_STEP_MINUTES from local midnight) is a candidate, and
  * a session may run past midnight into the next day.
  *
- * The engine fails closed: if any required person has no linked calendar, the
- * day shows no slots, and if Google cannot be reached the call throws
+ * The engine fails closed: if any required person has no calendar set to
+ * block bookings, or one of theirs needs reconnecting, the day shows no slots, and if Google cannot be reached the call throws
  * (CalendarUnavailableError) rather than guess.
  */
 export async function getAvailability(
@@ -89,13 +90,13 @@ export async function getAvailability(
   if (!staffIds.length) return empty("no_staff_assigned");
 
   const { data: connRows, error: connErr } = await admin
-    .from("staff_calendar_connections")
+    .from("calendar_connections")
     .select("*")
-    .in("staff_id", staffIds)
-    .eq("is_active", true);
+    .in("user_id", staffIds)
+    .eq("check_conflicts", true);
   if (connErr) throw new Error(connErr.message);
-  const connections = (connRows ?? []) as CalendarConnection[];
-  if (connections.length !== staffIds.length) return empty("staff_calendar_unlinked");
+  const connections = conflictCalendarsFor(staffIds, (connRows ?? []) as CalendarConnection[]);
+  if (!connections) return empty("staff_calendar_unlinked");
 
   const durationMs = durationMinutes * 60_000;
   const day = localDayBounds(date, timeZone);
@@ -110,7 +111,7 @@ export async function getAvailability(
   const to = new Date(window.end + padMs);
 
   const [calendarBusy, internal] = await Promise.all([
-    // One Freebusy call per person, in parallel: each uses that person's token.
+    // One Freebusy call per connected account, in parallel, each with its own token.
     Promise.all(connections.map((c) => fetchBusy(admin, c, from, to))),
     admin.rpc("get_staff_busy", {
       p_staff: staffIds,

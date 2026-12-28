@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
+import { calendarReady } from "@/lib/availability/calendars";
 import { loadBookingDetails } from "@/lib/bookings";
 import { serviceLabel } from "@/lib/lark/notify";
 import { paymentSummary } from "@/lib/payment-summary";
@@ -16,54 +17,43 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-const CALENDAR_MESSAGES: Record<string, string> = {
-  linked: "Google Calendar linked.",
-  unlinked: "Google Calendar disconnected.",
-  denied: "Google sign-in was cancelled.",
-  missing_permission: "Calendar access was not granted. Link again and leave the calendar boxes ticked.",
-  invalid_state: "That link attempt expired. Please try again.",
-  error: "Could not link Google Calendar. Please try again.",
-};
+/** Short calendar status; connecting and settings live on the account page. */
+async function CalendarSummary({ user }: { user: SessionUser }) {
+  const { data } = await createAdminClient()
+    .from("calendar_connections")
+    .select("user_id, google_email, check_conflicts, is_active")
+    .eq("user_id", user.id);
+  const conns = data ?? [];
+  const staff = isStaff(user);
+  const ready = calendarReady(user.id, conns);
+  const broken = conns.some((c) => !c.is_active);
 
-async function CalendarPanel({ user }: { user: SessionUser }) {
-  // Tokens live in a table with no client access; read only safe columns.
-  const { data: conn } = await createAdminClient()
-    .from("staff_calendar_connections")
-    .select("google_email, is_active, last_error")
-    .eq("staff_id", user.id)
-    .maybeSingle();
+  let text: string;
+  if (!conns.length) {
+    text = staff
+      ? "No Google Calendar connected. Sessions that need you can't be booked until you connect one."
+      : "Connect Google Calendar to have your sessions added to it automatically.";
+  } else if (staff && !ready) {
+    text = broken
+      ? "A calendar needs reconnecting. Until then, sessions that need you can't be booked."
+      : "None of your calendars is set to block bookings, so sessions that need you can't be booked.";
+  } else {
+    text = `Connected: ${conns.map((c) => c.google_email).join(", ")}.${broken ? " One needs reconnecting." : ""}`;
+  }
+  const warn = staff ? !ready : broken;
 
   return (
-    <section className="space-y-3 rounded-lg border border-edge p-5">
-      <h2 className="font-medium text-ink">Google Calendar</h2>
-      {conn?.is_active ? (
-        <>
-          <p className="text-sm text-ink/85">
-            Linked to <span className="text-ink">{conn.google_email}</span>. Clients cannot be
-            booked over anything on this calendar; they never see what your events are.
-          </p>
-          <form action="/api/google/disconnect" method="post">
-            <button type="submit" className="cursor-pointer text-sm text-bark underline hover:text-leaf">
-              Disconnect
-            </button>
-          </form>
-        </>
-      ) : (
-        <>
-          <p className="text-sm text-ink/85">
-            {conn
-              ? "Your calendar link has stopped working and needs to be renewed."
-              : "Not linked yet."}{" "}
-            Sessions that need you cannot be booked until your calendar is linked.
-          </p>
-          <a
-            href="/api/google/oauth/start"
-            className="inline-block rounded-md bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep"
-          >
-            Link Google Calendar
-          </a>
-        </>
-      )}
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge p-4 text-sm">
+      <div>
+        <h2 className="font-medium text-ink">Google Calendar</h2>
+        <p className={warn ? "text-red-700" : "text-bark"}>{text}</p>
+      </div>
+      <Link
+        href="/account#calendars"
+        className="rounded-md border border-leaf px-3 py-1.5 text-leaf hover:bg-moss"
+      >
+        {conns.length ? "Manage calendars" : "Connect calendar"}
+      </Link>
     </section>
   );
 }
@@ -168,40 +158,30 @@ async function CustomerBookings() {
   );
 }
 
-async function Dashboard({ searchParams }: { searchParams: Promise<{ calendar?: string }> }) {
+async function Dashboard() {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/dashboard");
-  const notice = CALENDAR_MESSAGES[(await searchParams).calendar ?? ""];
 
   return (
     <div className="space-y-8">
-      {notice && (
-        <p role="status" className="rounded-md border border-edge px-4 py-3 text-sm text-ink/85">
-          {notice}
-        </p>
-      )}
-      {isStaff(user) && (
-        <>
-          <CalendarPanel user={user} />
-          <StaffSessions user={user} />
-        </>
-      )}
+      <CalendarSummary user={user} />
+      {isStaff(user) && <StaffSessions user={user} />}
       <CustomerBookings />
       <p className="text-sm text-bark">
         <Link href="/account" className="underline hover:text-leaf">
-          Manage your account and passkeys
+          Manage your account, sign-in methods and calendars
         </Link>
       </p>
     </div>
   );
 }
 
-export default function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
+export default function DashboardPage() {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Dashboard</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
-        <Dashboard searchParams={searchParams} />
+        <Dashboard />
       </Suspense>
     </div>
   );

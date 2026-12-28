@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
     );
   } catch (err) {
     if (err instanceof CalendarUnavailableError) {
-      console.error(`[availability] calendar unavailable for staff ${err.staffId}: ${err.message}`);
+      console.error(`[availability] calendar unavailable for staff ${err.userId}: ${err.message}`);
       return NextResponse.json({ error: "calendar_unavailable" }, { status: 503 });
     }
     console.error("[availability]", err);

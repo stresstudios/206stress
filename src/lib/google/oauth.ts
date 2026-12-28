@@ -1,26 +1,32 @@
 import "server-only";
 import { serverEnv } from "../env";
 
-export const GOOGLE_SCOPES = [
+export const FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy";
+export const EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+
+/**
+ * Staff: read busy/free blocks (never event details) and write the sessions
+ * they run. Customers: only write the sessions they booked.
+ */
+export const calendarScopes = (staff: boolean) => [
   "openid",
   "email",
-  // Read busy/free blocks only; event details are never fetched.
-  "https://www.googleapis.com/auth/calendar.freebusy",
-  // Write confirmed sessions onto the engineer's calendar.
-  "https://www.googleapis.com/auth/calendar.events",
+  ...(staff ? [FREEBUSY_SCOPE] : []),
+  EVENTS_SCOPE,
 ];
 
 export const googleRedirectUri = () => `${serverEnv.appUrl}/api/google/oauth/callback`;
 
-export function buildConsentUrl(state: string): string {
+export function buildConsentUrl(state: string, scopes: string[]): string {
   const params = new URLSearchParams({
     client_id: serverEnv.googleClientId,
     redirect_uri: googleRedirectUri(),
     response_type: "code",
-    scope: GOOGLE_SCOPES.join(" "),
-    // offline + consent guarantees a refresh token on every link.
+    scope: scopes.join(" "),
+    // offline + consent guarantees a refresh token on every link;
+    // select_account lets people connect a second Google account.
     access_type: "offline",
-    prompt: "consent",
+    prompt: "consent select_account",
     include_granted_scopes: "true",
     state,
   });

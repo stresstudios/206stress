@@ -103,9 +103,16 @@ export interface Payment {
 }
 
 export interface CalendarConnection {
-  staff_id: string;
+  id: string;
+  user_id: string;
   google_email: string;
   calendar_ids: string[];
+  /** Google granted free/busy access (only staff are asked for it). */
+  can_check: boolean;
+  /** Staff only: busy times on this calendar block bookings. */
+  check_conflicts: boolean;
+  /** Confirmed sessions are added to this calendar. */
+  add_sessions: boolean;
   refresh_token_enc: string;
   access_token_enc: string | null;
   access_token_expires_at: string | null;
