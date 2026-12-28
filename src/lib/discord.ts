@@ -35,6 +35,45 @@ export function bookingEmbed(d: BookingDetail) {
   };
 }
 
+/** Sample booking embed for the admin "Send test message" button. */
+export function testEmbed() {
+  return {
+    title: "[Test] New session booked: Tracking Session",
+    description: "This is a test from the admin page. No booking was made.",
+    color: 0x1f5225,
+    fields: [
+      { name: "Client", value: "Test Customer", inline: true },
+      { name: "Email / phone", value: "test@example.com / (555) 123-4567", inline: true },
+      { name: "Session type", value: "Tracking Session (2 hr)" },
+      { name: "Requested date/time", value: "Sample time" },
+      { name: "Notes", value: "Sample notes from the client." },
+      { name: "Paid", value: "$60 of $120" },
+    ],
+    footer: { text: "Test message" },
+    timestamp: new Date().toISOString(),
+  };
+}
+
+async function postToDiscord(url: string, embed: object): Promise<void> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Discord webhook failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  }
+}
+
+/** Posts the sample embed. Returns false when no webhook is configured. */
+export async function sendDiscordTest(): Promise<boolean> {
+  const url = serverEnv.discordWebhookUrl;
+  if (!url) return false;
+  await postToDiscord(url, testEmbed());
+  return true;
+}
+
 /**
  * Posts a new booking to the Discord channel behind DISCORD_WEBHOOK_URL.
  * Runs on the server only; the URL is never sent to the browser. Mentions
@@ -44,14 +83,6 @@ export function bookingEmbed(d: BookingDetail) {
 export async function notifyDiscordBooking(d: BookingDetail): Promise<boolean> {
   const url = serverEnv.discordWebhookUrl;
   if (!url) return false;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ embeds: [bookingEmbed(d)], allowed_mentions: { parse: [] } }),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`Discord webhook failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
-  }
+  await postToDiscord(url, bookingEmbed(d));
   return true;
 }

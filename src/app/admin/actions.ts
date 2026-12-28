@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
 import { runStaffChangeSideEffects, sendBalanceRequest, type StaffChange } from "@/lib/bookings";
+import { sendDiscordTest } from "@/lib/discord";
 import { emailConfigured } from "@/lib/email/send";
 import { normalizePhone } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -332,4 +333,18 @@ export async function requestBalance(formData: FormData): Promise<void> {
     .eq("id", bookingId.data);
   revalidatePath("/admin");
   redirect("/admin?notice=requested#balances");
+}
+
+/** Posts a sample booking to the Discord channel so admins can check the webhook. */
+export async function testDiscord(): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  let notice = "discord_sent";
+  try {
+    if (!(await sendDiscordTest())) notice = "discord_off";
+  } catch (err) {
+    console.error("[discord test]", err);
+    notice = "discord_failed";
+  }
+  redirect(`/admin?notice=${notice}`);
 }

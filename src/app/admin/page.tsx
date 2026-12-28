@@ -31,6 +31,7 @@ import {
   setServiceMaxHours,
   setServiceStaff,
   setUserRole,
+  testDiscord,
   undoManualPayment,
 } from "./actions";
 
@@ -61,6 +62,10 @@ const NOTICES: Record<string, string> = {
   team_not_found:
     "No account found with that email or phone number. They need to sign up on the site first.",
   error: "Something went wrong. Nothing was changed; please try again.",
+  discord_sent: "Test message sent. Check your Discord channel.",
+  discord_off: "Discord isn't set up: DISCORD_WEBHOOK_URL is empty on the server.",
+  discord_failed:
+    "Discord rejected the test message. Check DISCORD_WEBHOOK_URL is the full webhook URL and the webhook still exists.",
 };
 
 const input = "rounded-md border border-edge bg-field px-2 py-1 text-ink";
@@ -583,6 +588,23 @@ async function Admin({
                 </li>
               ))}
             </ul>
+          </section>
+
+          <section className="space-y-3">
+            <h2 id="notifications" className="font-medium text-ink">
+              Notifications
+            </h2>
+            <form
+              action={testDiscord}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge p-4 text-sm"
+            >
+              <p className="text-bark">
+                New bookings and requests are posted to your Discord channel.
+              </p>
+              <button type="submit" className={smallButton}>
+                Send test message
+              </button>
+            </form>
           </section>
 
           <section className="space-y-3">
