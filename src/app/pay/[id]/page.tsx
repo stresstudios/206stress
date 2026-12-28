@@ -1,15 +1,22 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { PaymentsUnavailable } from "@/components/payments-unavailable";
 import { BalancePayment } from "@/components/balance-payment";
 import { getSessionUser } from "@/lib/auth";
 import { loadBookingDetail } from "@/lib/bookings";
-import { publicEnv } from "@/lib/env";
+import { publicEnv, squareConfig } from "@/lib/env";
 import { serviceLabel } from "@/lib/lark/notify";
 import { createAdminClient } from "@/lib/supabase/server";
 import { paymentSummary } from "@/lib/payment-summary";
 import { formatMoney, formatWhen } from "@/lib/time";
 import { balanceDueCents, canPayBalance } from "@/lib/types";
+
+export const metadata: Metadata = {
+  title: "Pay your balance",
+  robots: { index: false },
+};
 
 async function Balance({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -22,6 +29,7 @@ async function Balance({ params }: { params: Promise<{ id: string }> }) {
   if (!detail || detail.booking.customer_id !== user.id) notFound();
   const { booking } = detail;
   const due = balanceDueCents(booking);
+  const square = squareConfig();
 
   return (
     <div className="max-w-md space-y-5">
@@ -37,17 +45,15 @@ async function Balance({ params }: { params: Promise<{ id: string }> }) {
         )}
       </div>
 
-      {canPayBalance(booking) ? (
+      {canPayBalance(booking) && !square ? (
+        <PaymentsUnavailable what="payment" />
+      ) : canPayBalance(booking) && square ? (
         <BalancePayment
           bookingId={booking.id}
           amountCents={due}
           paidCents={booking.amount_paid_cents}
           currency={booking.currency}
-          square={{
-            applicationId: publicEnv.squareApplicationId,
-            locationId: publicEnv.squareLocationId,
-            environment: publicEnv.squareEnvironment,
-          }}
+          square={square}
         />
       ) : (
         <p className="text-sm text-bark">

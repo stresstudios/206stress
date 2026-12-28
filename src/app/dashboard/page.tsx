@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -9,6 +10,11 @@ import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
 import { balanceDueCents, canPayBalance, type Booking, type Service } from "@/lib/types";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+  robots: { index: false },
+};
 
 const CALENDAR_MESSAGES: Record<string, string> = {
   linked: "Google Calendar linked.",

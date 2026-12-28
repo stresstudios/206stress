@@ -35,6 +35,29 @@ export const publicEnv = {
   },
 };
 
+/**
+ * Square settings for the card form, or null when online payment isn't fully
+ * set up yet (public IDs plus the server-side keys that take the charge and
+ * record it). Pages use this to show a notice instead of a broken form.
+ */
+export function squareConfig(): {
+  applicationId: string;
+  locationId: string;
+  environment: "sandbox" | "production";
+} | null {
+  const applicationId = process.env.NEXT_PUBLIC_SQUARE_APPLICATION_ID;
+  const locationId = process.env.NEXT_PUBLIC_SQUARE_LOCATION_ID;
+  if (
+    !applicationId ||
+    !locationId ||
+    !process.env.SQUARE_ACCESS_TOKEN ||
+    !process.env.SUPABASE_SERVICE_ROLE_KEY
+  ) {
+    return null;
+  }
+  return { applicationId, locationId, environment: publicEnv.squareEnvironment };
+}
+
 export const serverEnv = {
   get appUrl() {
     return required("APP_URL", process.env.APP_URL).replace(/\/$/, "");

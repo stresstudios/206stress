@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PasskeyManager } from "@/components/passkey-manager";
 import { ProfileForm } from "@/components/profile-form";
 import { loadAccountProfile } from "@/lib/account/profile";
+
+export const metadata: Metadata = {
+  title: "Set up a passkey",
+  robots: { index: false },
+};
 
 /**
  * Where people land after confirming their phone number or email: finish

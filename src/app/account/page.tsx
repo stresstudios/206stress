@@ -1,9 +1,15 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PasskeyManager } from "@/components/passkey-manager";
 import { ProfileForm } from "@/components/profile-form";
 import { loadAccountProfile } from "@/lib/account/profile";
+
+export const metadata: Metadata = {
+  title: "Account",
+  robots: { index: false },
+};
 
 async function Account() {
   const profile = await loadAccountProfile();

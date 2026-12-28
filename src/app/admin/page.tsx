@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
@@ -26,6 +27,11 @@ import {
   setUserRole,
   undoManualPayment,
 } from "./actions";
+
+export const metadata: Metadata = {
+  title: "Admin",
+  robots: { index: false },
+};
 
 const NOTICES: Record<string, string> = {
   paid: "Marked as paid. The finance channel and tracking sheet have been updated.",

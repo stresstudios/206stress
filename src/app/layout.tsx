@@ -9,10 +9,20 @@ import "./globals.css";
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
+const description =
+  "Recording, mixing and mastering, music videos, reels, podcasts and photo shoots at Stress Studios.";
+
 export const metadata: Metadata = {
-  title: "Stress Studios | Book a session",
-  description:
-    "Recording, mixing and mastering, music videos, reels, podcasts and photo shoots at Stress Studios.",
+  metadataBase: new URL(process.env.APP_URL || "https://madebystress.com"),
+  title: { default: "Stress Studios | Book a session", template: "%s | Stress Studios" },
+  description,
+  openGraph: {
+    type: "website",
+    siteName: "Stress Studios",
+    title: "Stress Studios | Book a session",
+    description,
+    images: ["/logo.png"],
+  },
 };
 
 async function AccountNav() {

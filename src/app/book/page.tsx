@@ -1,13 +1,21 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BookingFlow } from "@/components/booking-flow";
+import { PaymentsUnavailable } from "@/components/payments-unavailable";
 import { getSessionUser } from "@/lib/auth";
 import { MAX_ADVANCE_DAYS } from "@/lib/availability";
-import { publicEnv } from "@/lib/env";
+import { publicEnv, squareConfig } from "@/lib/env";
 import { createPublicClient } from "@/lib/supabase/server";
 import { addDays, dateInTz } from "@/lib/time";
 import type { Service, ServiceAddon } from "@/lib/types";
 
+export const metadata: Metadata = {
+  title: "Book a session",
+};
+
 async function Booking() {
+  const square = squareConfig();
+  if (!square) return <PaymentsUnavailable what="booking" />;
   const supabase = createPublicClient();
   const [user, { data }, { data: addons }] = await Promise.all([
     getSessionUser(),
@@ -24,11 +32,7 @@ async function Booking() {
       timeZone={publicEnv.studioTimezone}
       minDate={today}
       maxDate={addDays(today, MAX_ADVANCE_DAYS)}
-      square={{
-        applicationId: publicEnv.squareApplicationId,
-        locationId: publicEnv.squareLocationId,
-        environment: publicEnv.squareEnvironment,
-      }}
+      square={square}
     />
   );
 }

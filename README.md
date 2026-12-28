@@ -225,8 +225,7 @@ column-privilege level; role changes go through the admin page.
    enable **Phone** and connect an SMS provider (Twilio, MessageBird, Vonage
    or Textlocal), then set `NEXT_PUBLIC_PHONE_SIGN_IN=true`.
    Under Authentication > Passkeys, enable passkey authentication and set the
-   Relying Party ID to the site's bare domain (for example
-   `stressstudios.com`) and the origin to `APP_URL`. Choose the domain before
+   Relying Party ID to the site's bare domain (`madebystress.com`) and the origin to `APP_URL`. Choose the domain before
    launch: changing the Relying Party ID later invalidates every passkey.
 
 3. **First admin.** Sign in once through `/login`, then in the SQL editor:
@@ -273,6 +272,23 @@ column-privilege level; role changes go through the admin page.
 8. **Reminders.** `vercel.json` calls `/api/cron/reminders` daily at 01:00
    UTC, posting the next day's sessions to Lark and emailing each client. Any scheduler works: send
    `Authorization: Bearer $CRON_SECRET`.
+
+## Hosting
+
+- **Code:** `stresstudios/206stress` on GitHub, branch `main`. GitHub Actions
+  (`.github/workflows/ci.yml`) runs typecheck, lint and tests on every push
+  and pull request.
+- **Site:** the Vercel project `madebystress` builds every push to `main` and
+  serves `https://madebystress.com` (`www` redirects to it). Environment
+  variables live in Project Settings > Environment Variables; a change only
+  takes effect after a redeploy.
+- **Before payments are set up:** until `NEXT_PUBLIC_SQUARE_APPLICATION_ID`,
+  `NEXT_PUBLIC_SQUARE_LOCATION_ID`, `SQUARE_ACCESS_TOKEN` and
+  `SUPABASE_SERVICE_ROLE_KEY` are all set, `/book` and `/pay` show an
+  "opens soon" notice in place of the card form.
+- **Database:** Supabase project `madebystress`. New migrations in
+  `supabase/migrations/` are applied by hand (SQL editor or
+  `supabase db push`); Vercel does not run them.
 
 ## Development
 
