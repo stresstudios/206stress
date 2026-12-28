@@ -37,10 +37,16 @@ interface Section {
   /** Label/value rows for the summary table. */
   rows: [string, string][];
   button?: { label: string; url: string };
+  /** One small line under the button: text, then a link. */
+  footnote?: { text: string; label: string; url: string };
 }
 
 /** One layout for every email: white page, black text, studio green button. */
-function render(subject: string, b: EmailBooking, { lines, rows, button }: Section): Email {
+function render(
+  subject: string,
+  b: EmailBooking,
+  { lines, rows, button, footnote }: Section,
+): Email {
   const html = `<!doctype html>
 <html><body style="margin:0;background:#ffffff;color:#0a0a0a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
@@ -62,6 +68,11 @@ ${
     ? `<p style="margin:0 0 24px"><a href="${esc(button.url)}" style="display:inline-block;background:#1f5225;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:6px">${esc(button.label)}</a></p>`
     : ""
 }
+${
+  footnote
+    ? `<p style="margin:0 0 16px;color:#7a5c3e;font-size:13px">${esc(footnote.text)} <a href="${esc(footnote.url)}" style="color:#1f5225">${esc(footnote.label)}</a></p>`
+    : ""
+}
 <p style="margin:0;color:#7a5c3e;font-size:13px">Questions? Just reply to this email.<br>Stress Studios, LLC</p>
 </td></tr></table></td></tr></table></body></html>`;
 
@@ -72,6 +83,7 @@ ${
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
     ...(button ? [`${button.label}: ${button.url}`, ""] : []),
+    ...(footnote ? [`${footnote.text} ${footnote.label}: ${footnote.url}`, ""] : []),
     "Questions? Just reply to this email.",
     "Stress Studios, LLC",
   ].join("\n");
@@ -111,7 +123,16 @@ export function bookingConfirmedEmail(b: EmailBooking): Email {
   return render(
     b.when ? `You're booked: ${b.service}` : `Request received: ${b.service}`,
     b,
-    { lines, rows: summaryRows(b), button: { label: "View my bookings", url: b.bookingsUrl } },
+    {
+      lines,
+      rows: summaryRows(b),
+      button: { label: "View my bookings", url: b.bookingsUrl },
+      footnote: {
+        text: "Need to cancel or reschedule? Give us 48 hours' notice.",
+        label: "Cancellation policy",
+        url: new URL("/terms#3-cancellations", b.bookingsUrl).toString(),
+      },
+    },
   );
 }
 

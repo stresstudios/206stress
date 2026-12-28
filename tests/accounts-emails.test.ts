@@ -66,6 +66,12 @@ describe("customer emails", () => {
       .toContain("We'll email your quote before any work starts.");
   });
 
+  it("links the cancellation policy in the confirmation", () => {
+    const e = bookingConfirmedEmail(emailBooking());
+    expect(e.html).toContain('href="https://studio.test/terms#3-cancellations"');
+    expect(e.text).toContain("Cancellation policy: https://studio.test/terms#3-cancellations");
+  });
+
   it("asks for the balance with a pay link", () => {
     const e = balanceRequestEmail(emailBooking({ service: "Mastering", totalCents: 10_000, paidCents: 5_000 }));
     expect(e.subject).toBe("Your balance is ready to pay: $50");
