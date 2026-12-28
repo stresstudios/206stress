@@ -14,6 +14,10 @@ export const CALENDAR_MESSAGES: Record<string, string> = {
     "Calendar access wasn't granted. Connect again and leave the calendar boxes ticked.",
   invalid_state: "That attempt expired. Please try again.",
   error: "Something went wrong with Google Calendar. Please try again.",
+  google_config:
+    "Google rejected the site's credentials, so the calendar wasn't connected. The Google client ID or secret set on the server doesn't match the OAuth client in Google Cloud.",
+  save_failed:
+    "Google signed you in, but the calendar couldn't be saved. Please try again; if it keeps happening, contact info@madebystress.com.",
 };
 
 const primaryButton =
@@ -139,9 +143,12 @@ export function DisconnectButton({
 export function CalendarNotice({ status }: { status: string | undefined }) {
   const message = status ? CALENDAR_MESSAGES[status] : undefined;
   if (!message) return null;
-  const bad = ["denied", "missing_permission", "invalid_state", "error"].includes(status!);
+  const bad = !["linked", "renewed", "saved", "unlinked"].includes(status!);
   return (
-    <p role="status" className={`text-sm ${bad ? "text-red-700" : "text-leaf"}`}>
+    <p
+      role={bad ? "alert" : "status"}
+      className={`rounded-md border px-4 py-3 text-sm ${bad ? "border-red-300 bg-red-50 text-red-800" : "border-edge bg-moss text-leaf"}`}
+    >
       {message}
     </p>
   );

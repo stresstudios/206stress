@@ -8,8 +8,9 @@ import {
   FREEBUSY_SCOPE,
   emailFromIdToken,
   exchangeCode,
+  GoogleAuthError,
 } from "@/lib/google/oauth";
-import { calendarAnchor, safeReturnPath, type ReturnPath } from "@/lib/google/return-path";
+import { safeReturnPath, type ReturnPath } from "@/lib/google/return-path";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { CalendarConnection } from "@/lib/types";
 
@@ -17,7 +18,7 @@ const NONCE_COOKIE = "g_oauth_nonce";
 
 function back(ret: ReturnPath, status: string) {
   const res = NextResponse.redirect(
-    `${serverEnv.appUrl}${ret}?calendar=${status}${calendarAnchor(ret)}`,
+    `${serverEnv.appUrl}${ret}?calendar=${status}`,
   );
   res.cookies.delete({ name: NONCE_COOKIE, path: "/api/google/oauth" });
   return res;
@@ -103,6 +104,14 @@ export async function GET(request: NextRequest) {
     return back(ret, existing ? "renewed" : "linked");
   } catch (err) {
     console.error("[google oauth callback]", err);
-    return back(ret, "error");
+    if (err instanceof GoogleAuthError) {
+      // The site's Google credentials don't match the OAuth client.
+      if (["invalid_client", "unauthorized_client", "redirect_uri_mismatch"].includes(err.code)) {
+        return back(ret, "google_config");
+      }
+      // The code was already used or took too long to come back.
+      if (err.code === "invalid_grant") return back(ret, "invalid_state");
+    }
+    return back(ret, "save_failed");
   }
 }

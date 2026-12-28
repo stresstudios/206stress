@@ -189,6 +189,7 @@ async function Admin({
           {notice}
         </p>
       )}
+      <CalendarNotice status={params.calendar} />
 
       <section id="balances" className="space-y-3">
         <h2 className="font-medium text-ink">Balances due</h2>
@@ -415,7 +416,6 @@ async function Admin({
         <h2 id="calendars" className="font-medium text-ink">
           Google Calendars
         </h2>
-        <CalendarNotice status={params.calendar} />
         <CalendarConnections user={user} returnPath="/admin" />
         {isAdmin && (
           <div className="space-y-2 pt-2">

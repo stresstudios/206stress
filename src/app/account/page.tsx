@@ -39,6 +39,7 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
 
   return (
     <div className="space-y-8">
+      <CalendarNotice status={one(params.calendar)} />
       <section className="space-y-3 rounded-lg border border-edge p-5">
         <h2 className="font-medium text-ink">Your details</h2>
         <ProfileForm {...profile} />
@@ -69,7 +70,6 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
 
       <section id="calendars" className="space-y-3">
         <h2 className="font-medium text-ink">Google Calendars</h2>
-        <CalendarNotice status={one(params.calendar)} />
         <CalendarConnections user={user} returnPath="/account" />
       </section>
 

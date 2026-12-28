@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getSessionUser, isStaff } from "@/lib/auth";
-import { calendarAnchor, safeReturnPath } from "@/lib/google/return-path";
+import { safeReturnPath } from "@/lib/google/return-path";
 import { createAdminClient } from "@/lib/supabase/server";
 
 const Form = z.object({
@@ -21,7 +21,7 @@ export async function updateCalendarSettings(formData: FormData) {
   if (!user) redirect("/login?next=/account");
   const parsed = Form.safeParse(Object.fromEntries(formData));
   const ret = safeReturnPath(parsed.success ? parsed.data.return : null);
-  const done = (status: string) => redirect(`${ret}?calendar=${status}${calendarAnchor(ret)}`);
+  const done = (status: string) => redirect(`${ret}?calendar=${status}`);
   if (!parsed.success) done("error");
 
   const admin = createAdminClient();
