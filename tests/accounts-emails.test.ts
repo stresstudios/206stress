@@ -3,6 +3,7 @@ import { bookingEmbed } from "@/lib/discord";
 import {
   balanceRequestEmail,
   bookingConfirmedEmail,
+  sessionReminderEmail,
   quoteReadyEmail,
   type EmailBooking,
 } from "@/lib/email/templates";
@@ -64,6 +65,15 @@ describe("customer emails", () => {
       .toContain("The remaining $50 is due once the work is delivered.");
     expect(bookingConfirmedEmail(emailBooking({ quoteRequired: true, totalCents: 3_000 })).text)
       .toContain("We'll email your quote before any work starts.");
+  });
+
+  it("doesn't say session twice", () => {
+    expect(sessionReminderEmail(emailBooking({ service: "Tracking Session" })).text).toContain(
+      "your Tracking Session is",
+    );
+    expect(sessionReminderEmail(emailBooking({ service: "Photo Shoot" })).text).toContain(
+      "your Photo Shoot session is",
+    );
   });
 
   it("links the cancellation policy in the confirmation", () => {

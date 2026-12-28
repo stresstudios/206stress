@@ -91,6 +91,10 @@ ${
   return { subject, html, text };
 }
 
+/** "Tracking Session" stays as is; "Photo Shoot" becomes "Photo Shoot session". */
+const sessionName = (service: string) =>
+  /\bsession$/i.test(service.trim()) ? service : `${service} session`;
+
 function summaryRows(b: EmailBooking): [string, string][] {
   const rows: [string, string][] = [["Service", b.service]];
   if (b.when) rows.push(["When", b.when]);
@@ -184,7 +188,7 @@ export function balanceRequestEmail(b: EmailBooking): Email {
   return render(`Your balance is ready to pay: ${money(b, balance)}`, b, {
     lines: [
       b.when
-        ? `Here's the remaining balance for your ${b.service} session.`
+        ? `Here's the remaining balance for your ${sessionName(b.service)}.`
         : `Your ${b.service} is done. Here's the remaining balance.`,
       `You can pay ${money(b, balance)} securely online.`,
     ],
@@ -198,7 +202,7 @@ export function sessionReminderEmail(b: EmailBooking): Email {
   const balance = balanceOf(b);
   return render(`Reminder: ${b.service} ${b.when ?? ""}`.trim(), b, {
     lines: [
-      `Just a reminder that your ${b.service} session is ${b.when}.`,
+      `Just a reminder that your ${sessionName(b.service)} is ${b.when}.`,
       balance
         ? `${money(b, balance)} is due by your session. Pay online ahead of time to skip it on the day.`
         : "You're all paid up. See you soon.",
