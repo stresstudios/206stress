@@ -35,25 +35,6 @@ export function bookingEmbed(d: BookingDetail) {
   };
 }
 
-/** Sample booking embed for the admin "Send test message" button. */
-export function testEmbed() {
-  return {
-    title: "[Test] New session booked: Tracking Session",
-    description: "This is a test from the admin page. No booking was made.",
-    color: 0x1f5225,
-    fields: [
-      { name: "Client", value: "Test Customer", inline: true },
-      { name: "Email / phone", value: "test@example.com / (555) 123-4567", inline: true },
-      { name: "Session type", value: "Tracking Session (2 hr)" },
-      { name: "Requested date/time", value: "Sample time" },
-      { name: "Notes", value: "Sample notes from the client." },
-      { name: "Paid", value: "$60 of $120" },
-    ],
-    footer: { text: "Test message" },
-    timestamp: new Date().toISOString(),
-  };
-}
-
 /**
  * Posts an embed to the Discord channel behind DISCORD_WEBHOOK_URL. Runs on
  * the server only; the URL is never sent to the browser. Mentions are
@@ -72,11 +53,4 @@ export async function postDiscordEmbed(embed: object): Promise<void> {
   if (!res.ok) {
     throw new Error(`Discord webhook failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
   }
-}
-
-/** Posts the sample embed. Returns false when no webhook is configured. */
-export async function sendDiscordTest(): Promise<boolean> {
-  if (!serverEnv.discordWebhookUrl) return false;
-  await postDiscordEmbed(testEmbed());
-  return true;
 }

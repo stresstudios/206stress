@@ -46,7 +46,6 @@ export interface Service {
   buffer_minutes: number;
   is_active: boolean;
   /** Hidden from customers; only the team can see and book it. */
-  team_only: boolean;
   sort_order: number;
 }
 

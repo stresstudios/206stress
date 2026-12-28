@@ -18,7 +18,6 @@ const base: Service = {
   details: [],
   buffer_minutes: 0,
   is_active: true,
-  team_only: false,
   sort_order: 0,
 };
 

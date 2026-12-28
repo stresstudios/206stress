@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { isStaff, requireRole } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
 import { isSlotAvailable } from "@/lib/availability";
 import { HOLD_MINUTES } from "@/lib/bookings";
 import { CalendarUnavailableError } from "@/lib/google/calendar";
@@ -48,8 +48,7 @@ export async function POST(request: NextRequest) {
     .eq("is_active", true)
     .maybeSingle();
   const service = serviceRow as Service | null;
-  // Team-only services (the $1 test session) can't be booked by customers.
-  if (!service || (service.team_only && !isStaff(user))) {
+  if (!service) {
     return NextResponse.json({ error: "service_not_found" }, { status: 404 });
   }
 

@@ -32,7 +32,6 @@ import {
   setServiceMaxHours,
   setServiceStaff,
   setUserRole,
-  testDiscord,
   undoManualPayment,
 } from "./actions";
 
@@ -71,10 +70,6 @@ const NOTICES: Record<string, string> = {
   delete_paid:
     "Paid bookings can't be deleted, so payment records are kept. Cancel it instead.",
   status_stale: "That booking changed in the meantime. Check its status and try again.",
-  discord_sent: "Test message sent. Check your Discord channel.",
-  discord_off: "Discord isn't set up: DISCORD_WEBHOOK_URL is empty on the server.",
-  discord_failed:
-    "Discord rejected the test message. Check DISCORD_WEBHOOK_URL is the full webhook URL and the webhook still exists.",
 };
 
 const input = "rounded-md border border-edge bg-field px-2 py-1 text-ink";
@@ -107,7 +102,6 @@ async function Admin({
     assignedRes,
     pastRes,
     cancelledRes,
-    teamOnlyRes,
   ] = await Promise.all([
     // The team only. Customers appear on this page only through their bookings.
     admin
@@ -170,7 +164,6 @@ async function Admin({
       .gte("ends_at", new Date().toISOString())
       .order("starts_at")
       .limit(50),
-    admin.from("services").select("id").eq("team_only", true),
   ]);
   const slotServices = (servicesRes.data ?? []) as Service[];
   const hourlyServices = slotServices.filter((s) => s.pricing === "hourly");
@@ -196,10 +189,8 @@ async function Admin({
     ...((cancelledRes.data ?? []) as Booking[]),
     ...((pastRes.data ?? []) as Booking[]),
   ]);
-  const teamOnly = new Set((teamOnlyRes.data ?? []).map((r) => r.id as string));
   // Paid bookings are cancelled, not deleted, so payment records are kept.
-  const canDelete = (b: Booking) =>
-    isAdmin && (b.amount_paid_cents === 0 || teamOnly.has(b.service_id));
+  const canDelete = (b: Booking) => isAdmin && b.amount_paid_cents === 0;
   const balances = await loadBookingDetails(admin, (balancesRes.data ?? []) as Booking[]);
   const manual = (manualRes.data ?? []) as Payment[];
   const { data: manualBookings } = manual.length
@@ -683,23 +674,6 @@ async function Admin({
                 </li>
               ))}
             </ul>
-          </section>
-
-          <section className="space-y-3">
-            <h2 id="notifications" className="font-medium text-ink">
-              Notifications
-            </h2>
-            <form
-              action={testDiscord}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-edge p-4 text-sm"
-            >
-              <p className="text-bark">
-                New bookings and requests are posted to your Discord channel.
-              </p>
-              <button type="submit" className={smallButton}>
-                Send test message
-              </button>
-            </form>
           </section>
 
           <section className="space-y-3">

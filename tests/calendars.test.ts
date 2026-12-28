@@ -8,7 +8,6 @@ const conn = (user_id: string, over: { check_conflicts?: boolean; is_active?: bo
   user_id,
   check_conflicts: true,
   is_active: true,
-  team_only: false,
   ...over,
 });
 

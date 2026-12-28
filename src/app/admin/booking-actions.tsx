@@ -10,7 +10,7 @@ const summary =
 
 interface Props {
   booking: Booking;
-  /** Admins may delete unpaid (or team-only test) bookings. */
+  /** Admins may delete bookings with no money taken. */
   canDelete: boolean;
 }
 

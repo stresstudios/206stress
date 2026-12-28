@@ -12,7 +12,6 @@ import {
   sendBalanceRequest,
   type StaffChange,
 } from "@/lib/bookings";
-import { sendDiscordTest } from "@/lib/discord";
 import { emailConfigured } from "@/lib/email/send";
 import { normalizePhone } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -341,20 +340,6 @@ export async function requestBalance(formData: FormData): Promise<void> {
   redirect("/admin?notice=requested#balances");
 }
 
-/** Posts a sample booking to the Discord channel so admins can check the webhook. */
-export async function testDiscord(): Promise<void> {
-  const actor = await getSessionUser();
-  if (actor?.role !== "admin") throw new Error("Forbidden");
-  let notice = "discord_sent";
-  try {
-    if (!(await sendDiscordTest())) notice = "discord_off";
-  } catch (err) {
-    console.error("[discord test]", err);
-    notice = "discord_failed";
-  }
-  redirect(`/admin?notice=${notice}`);
-}
-
 const StatusInput = z.object({
   bookingId: z.uuid(),
   to: z.enum(["completed", "cancelled", "confirmed"]),
@@ -429,12 +414,11 @@ export async function deleteBooking(formData: FormData): Promise<void> {
   const admin = createAdminClient();
   const { data: booking } = await admin
     .from("bookings")
-    .select("*, services(team_only)")
+    .select("*")
     .eq("id", bookingId.data)
     .maybeSingle();
   if (!booking) redirect("/admin?notice=status_stale");
-  const teamOnly = (booking.services as { team_only: boolean } | null)?.team_only ?? false;
-  if (booking.amount_paid_cents > 0 && !teamOnly) redirect("/admin?notice=delete_paid");
+  if (booking.amount_paid_cents > 0) redirect("/admin?notice=delete_paid");
 
   await removeFromCalendars(admin, booking as Booking);
   const { error } = await admin.from("bookings").delete().eq("id", bookingId.data);

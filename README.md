@@ -192,8 +192,7 @@ On `/admin`, each booking has buttons for the team:
   alerts the team and, unless unticked, emails the client with the optional
   reason. It doesn't refund: refund anything owed in the Square Dashboard.
 - **Delete…** (admins only) removes a booking for good. Only bookings with
-  no money taken, or bookings of a team-only service such as the $1 Test
-  Session, can be deleted; paid bookings are cancelled so payment records
+  no money taken can be deleted; paid bookings are cancelled so payment records
   are kept.
 
 ## Discord
@@ -211,9 +210,8 @@ channel:
 - **Refund needed:** money that arrived for a slot that was no longer free.
 - **Daily schedule:** the next day's sessions, at 01:00 UTC.
 
-`/admin` has a **Send test message** button to check the webhook. The same
-alerts also go to Lark when its webhooks are set (see setup step 6). The URL is read
-only on the server and never sent to the browser. Mentions are switched off,
+The same alerts also go to Lark when its webhooks are set (see setup
+step 6). The URL is read only on the server and never sent to the browser. Mentions are switched off,
 so "@everyone" in a client's notes can't ping the server.
 
 ## Project layout

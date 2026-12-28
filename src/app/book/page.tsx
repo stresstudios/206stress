@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BookingFlow } from "@/components/booking-flow";
 import { PaymentsUnavailable } from "@/components/payments-unavailable";
-import { getSessionUser, isStaff } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { MAX_ADVANCE_DAYS } from "@/lib/availability";
 import { publicEnv, squareConfig } from "@/lib/env";
-import { createAdminClient, createPublicClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/server";
 import { addDays, dateInTz } from "@/lib/time";
 import type { Service, ServiceAddon } from "@/lib/types";
 
@@ -22,22 +22,11 @@ async function Booking() {
     supabase.from("services").select("*").eq("is_active", true).order("sort_order"),
     supabase.from("service_addons").select("*").eq("is_active", true).order("sort_order"),
   ]);
-  // The team also sees team-only services, such as the $1 test session.
-  const teamServices = isStaff(user)
-    ? ((
-        await createAdminClient()
-          .from("services")
-          .select("*")
-          .eq("is_active", true)
-          .eq("team_only", true)
-          .order("sort_order")
-      ).data ?? [])
-    : [];
   const today = dateInTz(new Date(), publicEnv.studioTimezone);
 
   return (
     <BookingFlow
-      services={[...(data ?? []), ...teamServices] as Service[]}
+      services={(data ?? []) as Service[]}
       addons={(addons ?? []) as ServiceAddon[]}
       signedIn={!!user}
       timeZone={publicEnv.studioTimezone}
