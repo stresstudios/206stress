@@ -270,6 +270,17 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         <button type="button" onClick={pay} disabled={busy || !cardReady} className={button}>
           {busy ? "Processing…" : `Pay ${formatMoney(hold.amountDueCents, hold.currency)}`}
         </button>
+        <p className="text-xs text-bark">
+          By paying you agree to our{" "}
+          <Link href="/terms#3-cancellations" className="underline hover:text-ink">
+            Terms of Service
+          </Link>
+          , including the cancellation policy, and our{" "}
+          <Link href="/privacy" className="underline hover:text-ink">
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </div>
     );
   }

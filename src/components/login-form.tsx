@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { formatPhone, normalizePhone } from "@/lib/phone";
@@ -301,6 +302,17 @@ export function LoginForm() {
           </form>
         )}
       </section>
+      <p className="text-center text-xs text-bark">
+        By continuing you agree to our{" "}
+        <Link href="/terms" className="underline hover:text-ink">
+          Terms of Service
+        </Link>{" "}
+        and{" "}
+        <Link href="/privacy" className="underline hover:text-ink">
+          Privacy Policy
+        </Link>
+        .
+      </p>
     </div>
   );
 }

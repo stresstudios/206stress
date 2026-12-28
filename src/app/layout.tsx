@@ -78,7 +78,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </header>
         <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">{children}</main>
         <footer className="border-t border-edge px-4 py-6 text-center text-xs text-bark">
-          Stress Studios, LLC
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <span>Stress Studios, LLC</span>
+            <Link href="/privacy" className="hover:text-ink">
+              Privacy
+            </Link>
+            <Link href="/terms" className="hover:text-ink">
+              Terms
+            </Link>
+            <a href="mailto:info@madebystress.com" className="hover:text-ink">
+              info@madebystress.com
+            </a>
+          </div>
         </footer>
       </body>
     </html>
