@@ -151,3 +151,24 @@ export async function createSessionEvent(
   }
   return id;
 }
+
+/**
+ * Removes a session from a connected calendar, e.g. when it is cancelled.
+ * Already gone (deleted by hand, or never added) counts as done.
+ */
+export async function deleteSessionEvent(
+  admin: SupabaseClient,
+  conn: CalendarConnection,
+  bookingId: string,
+): Promise<void> {
+  const token = await getAccessToken(admin, conn);
+  const id = sessionEventId(bookingId, conn.user_id);
+  const res = await fetch(`${API}/calendars/primary/events/${id}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!res.ok && res.status !== 404 && res.status !== 410) {
+    throw new Error(`Google events.delete returned ${res.status}`);
+  }
+}

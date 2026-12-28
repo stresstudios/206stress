@@ -5,7 +5,13 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
-import { runStaffChangeSideEffects, sendBalanceRequest, type StaffChange } from "@/lib/bookings";
+import {
+  removeFromCalendars,
+  runCancellationSideEffects,
+  runStaffChangeSideEffects,
+  sendBalanceRequest,
+  type StaffChange,
+} from "@/lib/bookings";
 import { sendDiscordTest } from "@/lib/discord";
 import { emailConfigured } from "@/lib/email/send";
 import { normalizePhone } from "@/lib/phone";
@@ -347,4 +353,96 @@ export async function testDiscord(): Promise<void> {
     notice = "discord_failed";
   }
   redirect(`/admin?notice=${notice}`);
+}
+
+const StatusInput = z.object({
+  bookingId: z.uuid(),
+  to: z.enum(["completed", "cancelled", "confirmed"]),
+  reason: z.string().trim().max(500),
+  emailClient: z.boolean(),
+});
+
+/** Which status a booking may move to from which. "confirmed" undoes "completed". */
+const ALLOWED_FROM: Record<z.infer<typeof StatusInput>["to"], Booking["status"][]> = {
+  completed: ["confirmed"],
+  cancelled: ["confirmed", "pending_payment"],
+  confirmed: ["completed"],
+};
+
+/**
+ * Marks a booking done, cancels it, or reopens one marked done by mistake.
+ * Cancelling frees the team's time (a database trigger releases the slot),
+ * takes it off calendars and alerts the team. Refunds are made in Square.
+ */
+export async function setBookingStatus(formData: FormData): Promise<void> {
+  const actor = await requireStaffAction();
+  const parsed = StatusInput.safeParse({
+    bookingId: formData.get("bookingId"),
+    to: formData.get("to"),
+    reason: String(formData.get("reason") ?? ""),
+    emailClient: formData.get("emailClient") === "on",
+  });
+  if (!parsed.success) redirect("/admin?notice=error");
+  const { bookingId, to, reason, emailClient } = parsed.data;
+
+  const admin = createAdminClient();
+  // Only from an allowed status, so two staff clicking at once can't clash.
+  const { data, error } = await admin
+    .from("bookings")
+    .update({ status: to, ...(to === "cancelled" ? { hold_expires_at: null } : {}) })
+    .eq("id", bookingId)
+    .in("status", ALLOWED_FROM[to])
+    .select("id");
+  if (error) {
+    console.error("[admin] status change failed", error);
+    redirect("/admin?notice=error");
+  }
+  if (!data?.length) redirect("/admin?notice=status_stale");
+
+  if (to === "cancelled") {
+    after(() =>
+      runCancellationSideEffects(admin, bookingId, {
+        by: nameOf(actor),
+        reason: reason || null,
+        emailClient,
+      }).catch((err) => console.error("[admin] cancellation side effects failed", err)),
+    );
+  }
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  redirect(
+    `/admin?notice=${to === "completed" ? "marked_done" : to === "confirmed" ? "reopened" : "booking_cancelled"}`,
+  );
+}
+
+/**
+ * Deletes a booking outright. Admins only, and only when no money was taken
+ * (or it's a team-only test booking): paid bookings are cancelled instead,
+ * so payment records are kept.
+ */
+export async function deleteBooking(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const bookingId = z.uuid().safeParse(formData.get("bookingId"));
+  if (!bookingId.success) redirect("/admin?notice=error");
+
+  const admin = createAdminClient();
+  const { data: booking } = await admin
+    .from("bookings")
+    .select("*, services(team_only)")
+    .eq("id", bookingId.data)
+    .maybeSingle();
+  if (!booking) redirect("/admin?notice=status_stale");
+  const teamOnly = (booking.services as { team_only: boolean } | null)?.team_only ?? false;
+  if (booking.amount_paid_cents > 0 && !teamOnly) redirect("/admin?notice=delete_paid");
+
+  await removeFromCalendars(admin, booking as Booking);
+  const { error } = await admin.from("bookings").delete().eq("id", bookingId.data);
+  if (error) {
+    console.error("[admin] delete failed", error);
+    redirect("/admin?notice=error");
+  }
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  redirect("/admin?notice=booking_deleted");
 }

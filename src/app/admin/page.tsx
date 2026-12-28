@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
 import { serviceLabel } from "@/lib/booking-detail";
+import { BookingActions } from "./booking-actions";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
@@ -62,6 +63,14 @@ const NOTICES: Record<string, string> = {
   team_not_found:
     "No account found with that email or phone number. They need to sign up on the site first.",
   error: "Something went wrong. Nothing was changed; please try again.",
+  marked_done: "Marked as done.",
+  reopened: "Booking reopened.",
+  booking_cancelled:
+    "Booking cancelled. The time is free again, it's off the calendars, and the team was alerted. Refund anything owed in Square.",
+  booking_deleted: "Booking deleted.",
+  delete_paid:
+    "Paid bookings can't be deleted, so payment records are kept. Cancel it instead.",
+  status_stale: "That booking changed in the meantime. Check its status and try again.",
   discord_sent: "Test message sent. Check your Discord channel.",
   discord_off: "Discord isn't set up: DISCORD_WEBHOOK_URL is empty on the server.",
   discord_failed:
@@ -85,6 +94,8 @@ async function Admin({
   const notice = NOTICES[params.notice ?? ""];
 
   const admin = createAdminClient();
+  const monthAgo = new Date();
+  monthAgo.setDate(monthAgo.getDate() - 30);
   const [
     profilesRes,
     connsRes,
@@ -94,6 +105,9 @@ async function Admin({
     balancesRes,
     manualRes,
     assignedRes,
+    pastRes,
+    cancelledRes,
+    teamOnlyRes,
   ] = await Promise.all([
     // The team only. Customers appear on this page only through their bookings.
     admin
@@ -139,6 +153,24 @@ async function Admin({
       .order("created_at", { ascending: false })
       .limit(20),
     admin.from("service_staff").select("service_id, staff_id"),
+    // Sessions from the last 30 days, to mark done or look back on.
+    admin
+      .from("bookings")
+      .select("*")
+      .in("status", ["confirmed", "completed", "cancelled"])
+      .lt("ends_at", new Date().toISOString())
+      .gte("ends_at", monthAgo.toISOString())
+      .order("ends_at", { ascending: false })
+      .limit(100),
+    // Cancelled sessions that would still have been upcoming.
+    admin
+      .from("bookings")
+      .select("*")
+      .eq("status", "cancelled")
+      .gte("ends_at", new Date().toISOString())
+      .order("starts_at")
+      .limit(50),
+    admin.from("services").select("id").eq("team_only", true),
   ]);
   const slotServices = (servicesRes.data ?? []) as Service[];
   const hourlyServices = slotServices.filter((s) => s.pricing === "hourly");
@@ -160,6 +192,14 @@ async function Admin({
   );
   const bookings = await loadBookingDetails(admin, (bookingsRes.data ?? []) as Booking[]);
   const requests = await loadBookingDetails(admin, (requestsRes.data ?? []) as Booking[]);
+  const past = await loadBookingDetails(admin, [
+    ...((cancelledRes.data ?? []) as Booking[]),
+    ...((pastRes.data ?? []) as Booking[]),
+  ]);
+  const teamOnly = new Set((teamOnlyRes.data ?? []).map((r) => r.id as string));
+  // Paid bookings are cancelled, not deleted, so payment records are kept.
+  const canDelete = (b: Booking) =>
+    isAdmin && (b.amount_paid_cents === 0 || teamOnly.has(b.service_id));
   const balances = await loadBookingDetails(admin, (balancesRes.data ?? []) as Booking[]);
   const manual = (manualRes.data ?? []) as Payment[];
   const { data: manualBookings } = manual.length
@@ -360,7 +400,7 @@ async function Admin({
             <table className="w-full text-left text-sm">
               <thead className="text-bark">
                 <tr>
-                  {["When", "Session", "Client", "Team", "Paid", "Status"].map((h) => (
+                  {["When", "Session", "Client", "Team", "Paid", "Status", ""].map((h) => (
                     <th key={h} className="px-4 py-2 font-normal">
                       {h}
                     </th>
@@ -382,6 +422,58 @@ async function Admin({
                     </td>
                     <td className="px-4 py-2">
                       {b.booking.status === "confirmed" ? "Confirmed" : "Awaiting payment"}
+                    </td>
+                    <td className="px-4 py-2">
+                      <BookingActions booking={b.booking} canDelete={canDelete(b.booking)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 id="past" className="font-medium text-ink">
+          Past and cancelled sessions
+        </h2>
+        <p className="text-sm text-bark">The last 30 days. Mark finished sessions as done.</p>
+        {past.length === 0 ? (
+          <p className="text-sm text-bark">Nothing in the last 30 days.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-edge">
+            <table className="w-full text-left text-sm">
+              <thead className="text-bark">
+                <tr>
+                  {["When", "Session", "Client", "Paid", "Status", ""].map((h) => (
+                    <th key={h} className="px-4 py-2 font-normal">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-edge text-ink/85">
+                {past.map((b) => (
+                  <tr key={b.booking.id}>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      {formatWhen(b.booking, publicEnv.studioTimezone)}
+                    </td>
+                    <td className="px-4 py-2">{serviceLabel(b)}</td>
+                    <td className="px-4 py-2">{b.customerName}</td>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      {formatMoney(b.booking.amount_paid_cents, b.booking.currency)} /{" "}
+                      {formatMoney(b.booking.total_cents, b.booking.currency)}
+                    </td>
+                    <td className="px-4 py-2">
+                      {b.booking.status === "confirmed"
+                        ? "Needs marking done"
+                        : b.booking.status === "completed"
+                          ? "Done"
+                          : "Cancelled"}
+                    </td>
+                    <td className="px-4 py-2">
+                      <BookingActions booking={b.booking} canDelete={canDelete(b.booking)} />
                     </td>
                   </tr>
                 ))}
@@ -411,6 +503,9 @@ async function Admin({
                 {r.booking.notes && (
                   <p className="whitespace-pre-wrap text-ink/85">{r.booking.notes}</p>
                 )}
+                <div className="pt-2">
+                  <BookingActions booking={r.booking} canDelete={canDelete(r.booking)} />
+                </div>
               </li>
             ))}
           </ul>

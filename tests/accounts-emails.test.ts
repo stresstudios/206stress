@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bookingEmbed } from "@/lib/discord";
 import {
+  bookingCancelledEmail,
   balanceRequestEmail,
   bookingConfirmedEmail,
   sessionReminderEmail,
@@ -185,5 +186,22 @@ describe("team alerts on Discord", () => {
     expect(embed.title).toHaveLength(256);
     expect(embed.description).toHaveLength(4096);
     expect(embed).not.toHaveProperty("url");
+  });
+});
+
+describe("cancellation email", () => {
+  it("names the session, the reason and the refund route when money was paid", () => {
+    const e = bookingCancelledEmail(emailBooking({ paidCents: 6000 }), "The engineer is sick.");
+    expect(e.subject).toMatch(/^Cancelled: /);
+    expect(e.text).toContain("has been cancelled.");
+    expect(e.text).toContain("The engineer is sick.");
+    expect(e.text).toContain("goes back to the card you paid with");
+    expect(e.text).toContain("/terms#3-cancellations");
+  });
+
+  it("says nothing was charged when nothing was paid", () => {
+    const e = bookingCancelledEmail(emailBooking({ paidCents: 0 }), null);
+    expect(e.text).toContain("You haven't been charged.");
+    expect(e.text).not.toContain("Paid:");
   });
 });

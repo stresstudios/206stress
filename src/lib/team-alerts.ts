@@ -199,6 +199,24 @@ export function notifyPaymentConflict(d: BookingDetail, squarePaymentId: string,
   });
 }
 
+/** Staff cancelled a booking. Refunds are made in Square by hand. */
+export function notifyBookingCancelled(d: BookingDetail, by: string, reason: string | null) {
+  const { booking: b } = d;
+  return send({
+    channel: "bookings",
+    tone: "grey",
+    title: `Booking cancelled: ${serviceLabel(d)}`,
+    lines: [
+      ...sessionLines(d),
+      `**Cancelled by:** ${by}`,
+      ...(reason ? [`**Reason:** ${reason}`] : []),
+      b.amount_paid_cents > 0
+        ? `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)}. Refund anything owed in the Square Dashboard.`
+        : "**Paid:** nothing",
+    ],
+  });
+}
+
 function scheduleLines(sessions: BookingDetail[]): string[] {
   const lines = sessions.length
     ? sessions.map((d) => {

@@ -211,3 +211,25 @@ export function sessionReminderEmail(b: EmailBooking): Email {
     button: balance ? { label: `Pay ${money(b, balance)}`, url: b.payUrl } : undefined,
   });
 }
+
+export function bookingCancelledEmail(b: EmailBooking, reason: string | null): Email {
+  const rows: [string, string][] = [["Service", b.service]];
+  if (b.when) rows.push(["When", b.when]);
+  if (b.paidCents > 0) rows.push(["Paid", money(b, b.paidCents)]);
+  return render(`Cancelled: ${b.service}${b.when ? ` ${b.when}` : ""}`, b, {
+    lines: [
+      `Your ${b.when ? sessionName(b.service) : `${b.service} booking`} has been cancelled.`,
+      ...(reason ? [reason] : []),
+      b.paidCents > 0
+        ? "Any refund you're owed goes back to the card you paid with. We'll be in touch if we need anything from you."
+        : "You haven't been charged.",
+    ],
+    rows,
+    button: { label: "Book another time", url: new URL("/book", b.bookingsUrl).toString() },
+    footnote: {
+      text: "How refunds work:",
+      label: "Cancellation policy",
+      url: new URL("/terms#3-cancellations", b.bookingsUrl).toString(),
+    },
+  });
+}

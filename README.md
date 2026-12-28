@@ -181,6 +181,21 @@ never send it twice. Square also emails its own card receipt for every
 online payment. The site does not use Square Invoices; the quote and payment
 request emails, with their pay links, take that role.
 
+## Managing bookings
+
+On `/admin`, each booking has buttons for the team:
+
+- **Mark done** (and **Undo done**) once a session or request is finished.
+  Sessions from the last 30 days are listed under "Past and cancelled
+  sessions", so finished ones can be closed out.
+- **Cancel…** frees the time, removes the session from Google Calendars,
+  alerts the team and, unless unticked, emails the client with the optional
+  reason. It doesn't refund: refund anything owed in the Square Dashboard.
+- **Delete…** (admins only) removes a booking for good. Only bookings with
+  no money taken, or bookings of a team-only service such as the $1 Test
+  Session, can be deleted; paid bookings are cancelled so payment records
+  are kept.
+
 ## Discord
 
 Set `DISCORD_WEBHOOK_URL` (Discord: channel settings > Integrations >

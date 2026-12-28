@@ -4,14 +4,16 @@ import { emailCustomer } from "./email/customer";
 import { serverEnv, studioAddress } from "./env";
 import {
   balanceRequestEmail,
+  bookingCancelledEmail,
   bookingConfirmedEmail,
   paymentReceiptEmail,
   quoteReadyEmail,
 } from "./email/templates";
-import { createSessionEvent, type SessionEvent } from "./google/calendar";
+import { createSessionEvent, deleteSessionEvent, type SessionEvent } from "./google/calendar";
 import { serviceLabel, type BookingDetail } from "./booking-detail";
 import { syncBookingToBase } from "./lark/notify";
 import {
+  notifyBookingCancelled,
   notifyBookingConfirmed,
   notifyPaymentConflict,
   notifyPaymentReceipt,
@@ -279,6 +281,51 @@ async function addToCalendars(admin: SupabaseClient, detail: BookingDetail): Pro
   for (const r of results) {
     if (r.status === "rejected") console.error("[calendar event]", booking.id, r.reason);
   }
+}
+
+/**
+ * Takes a session off every connected calendar it was added to: the staff
+ * assigned to it and the client. Best-effort, like adding it.
+ */
+export async function removeFromCalendars(admin: SupabaseClient, booking: Booking): Promise<void> {
+  if (!booking.starts_at) return;
+  const { data: staff } = await admin
+    .from("booking_staff")
+    .select("staff_id")
+    .eq("booking_id", booking.id);
+  const owners = [...(staff ?? []).map((s) => s.staff_id as string), booking.customer_id];
+  const { data: conns } = await admin
+    .from("calendar_connections")
+    .select("*")
+    .in("user_id", owners)
+    .eq("is_active", true);
+  const results = await Promise.allSettled(
+    ((conns ?? []) as CalendarConnection[]).map((conn) => deleteSessionEvent(admin, conn, booking.id)),
+  );
+  for (const r of results) {
+    if (r.status === "rejected") console.error("[calendar remove]", booking.id, r.reason);
+  }
+}
+
+/**
+ * After staff cancel a booking: off the calendars, an alert to the team, and
+ * (if asked) an email to the client. Best-effort; the cancellation stands.
+ */
+export async function runCancellationSideEffects(
+  admin: SupabaseClient,
+  bookingId: string,
+  change: { by: string; reason: string | null; emailClient: boolean },
+): Promise<void> {
+  const detail = await loadBookingDetail(admin, bookingId);
+  if (!detail) return;
+  await settle(bookingId, [
+    removeFromCalendars(admin, detail.booking),
+    notifyBookingCancelled(detail, change.by, change.reason),
+    syncToBase(admin, detail),
+    ...(change.emailClient
+      ? [emailCustomer(admin, detail, "cancelled", (b) => bookingCancelledEmail(b, change.reason))]
+      : []),
+  ]);
 }
 
 /**

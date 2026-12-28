@@ -6,7 +6,7 @@ import { formatWhen } from "../time";
 import { emailConfigured, sendEmail } from "./send";
 import type { Email, EmailBooking } from "./templates";
 
-export type CustomerEmailKind = "confirmed" | "receipt" | "quote" | "balance_request" | "reminder";
+export type CustomerEmailKind = "confirmed" | "receipt" | "quote" | "balance_request" | "reminder" | "cancelled";
 
 export function toEmailBooking(d: BookingDetail): EmailBooking {
   const b = d.booking;
