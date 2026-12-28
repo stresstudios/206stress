@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
-import { createPayment, mapSquareStatus, SquareError } from "@/lib/square";
+import { createOrder, createPayment, mapSquareStatus, SquareError } from "@/lib/square";
+import { loadBookingDetail } from "@/lib/bookings";
+import { orderLine } from "@/lib/order-line";
 import { createAdminClient } from "@/lib/supabase/server";
 import { amountRequiredCents, balanceDueCents, canPayBalance, type Booking } from "@/lib/types";
 
@@ -96,8 +98,27 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Name what's being paid for on Square's receipt. If the order can't be
+  // made, take the payment anyway: it then shows as "Custom Amount".
+  let orderId: string | undefined;
+  try {
+    const detail = await loadBookingDetail(admin, booking.id);
+    if (detail) {
+      orderId = await createOrder({
+        bookingId: booking.id,
+        sourceId,
+        amountCents,
+        currency: booking.currency,
+        line: orderLine(detail, amountCents, isBalance),
+      });
+    }
+  } catch (err) {
+    console.error("[payments] order not created; charging without it", err);
+  }
+
   try {
     const payment = await createPayment({
+      orderId,
       sourceId,
       verificationToken,
       amountCents,

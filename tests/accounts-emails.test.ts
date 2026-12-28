@@ -205,3 +205,34 @@ describe("cancellation email", () => {
     expect(e.text).not.toContain("Paid:");
   });
 });
+
+describe("Square receipt line", () => {
+  const detailFor = (over: Partial<Booking>, addonNames: string[] = []): BookingDetail => ({
+    booking: booking(over),
+    serviceName: "Tracking Session",
+    customerName: "Test Customer",
+    customerEmail: null,
+    customerPhone: null,
+    staffNames: [],
+    addonNames,
+  });
+
+  it("names the service, hours and add-ons, and marks a deposit", async () => {
+    const { orderLine } = await import("@/lib/order-line");
+    const line = orderLine(
+      detailFor({ hours: 2, total_cents: 17000, quote_required: false }, ["Rush mix and master"]),
+      8500,
+      false,
+    );
+    expect(line.name).toBe("Tracking Session (2 hr) + Rush mix and master");
+    expect(line.variation).toBe("Deposit");
+    expect(line.note).toBeTruthy();
+  });
+
+  it("tells balance and full payments apart", async () => {
+    const { orderLine } = await import("@/lib/order-line");
+    const d = detailFor({ total_cents: 100, quote_required: false });
+    expect(orderLine(d, 100, false).variation).toBe("Paid in full");
+    expect(orderLine(d, 50, true).variation).toBe("Balance");
+  });
+});
