@@ -12,7 +12,7 @@ import { emailCustomer } from "./email/customer";
 import { filesReadyEmail } from "./email/templates";
 import { abortMultipartUpload, deleteObject, r2Configured } from "./r2";
 import { notifyFilesReady } from "./team-alerts";
-import type { BookingFile } from "./types";
+import type { BookingFile, BookingLink } from "./types";
 
 /** Every delivery file on these bookings, newest first, grouped by booking. */
 export async function loadFiles(
@@ -30,6 +30,25 @@ export async function loadFiles(
   if (error) throw new Error(error.message);
   for (const f of (data ?? []) as BookingFile[]) {
     byBooking.set(f.booking_id, [...(byBooking.get(f.booking_id) ?? []), f]);
+  }
+  return byBooking;
+}
+
+/** Links clients sent instead of uploading, newest first, by booking. */
+export async function loadLinks(
+  admin: SupabaseClient,
+  bookingIds: string[],
+): Promise<Map<string, BookingLink[]>> {
+  const byBooking = new Map<string, BookingLink[]>();
+  if (!bookingIds.length) return byBooking;
+  const { data, error } = await admin
+    .from("booking_links")
+    .select("*")
+    .in("booking_id", bookingIds)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  for (const l of (data ?? []) as BookingLink[]) {
+    byBooking.set(l.booking_id, [...(byBooking.get(l.booking_id) ?? []), l]);
   }
   return byBooking;
 }

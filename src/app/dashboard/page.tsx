@@ -9,7 +9,8 @@ import { serviceLabel } from "@/lib/booking-detail";
 import { paymentSummary } from "@/lib/payment-summary";
 import { BookingFiles } from "@/components/booking-files";
 import { FileUploader } from "@/components/file-uploader";
-import { loadFiles } from "@/lib/deliveries";
+import { loadFiles, loadLinks } from "@/lib/deliveries";
+import { ClientMaterial } from "@/components/client-material";
 import { MAX_CLIENT_UPLOAD_BYTES } from "@/lib/delivery-rules";
 import { FILE_NOTICES } from "@/lib/file-notices";
 import { r2Configured } from "@/lib/r2";
@@ -20,6 +21,7 @@ import {
   balanceDueCents,
   canPayBalance,
   type Booking,
+  type BookingFile,
   type Service,
 } from "@/lib/types";
 
@@ -225,14 +227,16 @@ async function CustomerBookings({ user }: { user: SessionUser }) {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(50),
-    supabase.from("services").select("id, name"),
+    supabase.from("services").select("id, name, needs_client_files"),
   ]);
-  const names = new Map(
-    ((services ?? []) as Pick<Service, "id" | "name">[]).map((s) => [
-      s.id,
-      s.name,
-    ]),
+  const svc = (services ?? []) as Pick<
+    Service,
+    "id" | "name" | "needs_client_files"
+  >[];
+  const needsFiles = new Set(
+    svc.filter((s) => s.needs_client_files).map((s) => s.id),
   );
+  const names = new Map(svc.map((s) => [s.id, s.name]));
   const rows = ((bookings ?? []) as Booking[]).filter(
     (b) => b.status !== "expired",
   );
@@ -240,12 +244,13 @@ async function CustomerBookings({ user }: { user: SessionUser }) {
   const withFiles = rows.filter(
     (b) => b.status === "confirmed" || b.status === "completed",
   );
-  const files = r2Configured()
-    ? await loadFiles(
-        createAdminClient(),
-        withFiles.map((b) => b.id),
-      )
-    : new Map();
+  const ids = withFiles.map((b) => b.id);
+  const [files, links] = await Promise.all([
+    r2Configured()
+      ? loadFiles(createAdminClient(), ids)
+      : Promise.resolve(new Map<string, BookingFile[]>()),
+    loadLinks(createAdminClient(), ids),
+  ]);
 
   return (
     <section id="files" className="space-y-3">
@@ -278,42 +283,65 @@ async function CustomerBookings({ user }: { user: SessionUser }) {
                   )}
                 </div>
               </div>
-              {withFiles.includes(b) ? (
-                <details
-                  open={(files.get(b.id) ?? []).length > 0}
-                  className="rounded-md border border-edge p-3"
-                >
-                  <summary className="cursor-pointer text-ink">
-                    Files
-                    {files.get(b.id)?.length
-                      ? ` (${files.get(b.id)!.length})`
-                      : ""}
-                  </summary>
-                  <div className="mt-3 space-y-4">
-                    <BookingFiles
-                      booking={b}
-                      files={files.get(b.id) ?? []}
-                      viewer={{ id: user.id, staff: false, admin: false }}
-                      returnTo="/dashboard"
-                    />
-                    {r2Configured() && (
-                      <div className="space-y-1 border-t border-edge pt-3">
-                        <p className="text-bark">
-                          Send us stems or reference tracks for this booking:
-                        </p>
-                        <FileUploader
-                          bookingId={b.id}
-                          kinds={[
-                            { kind: "client", label: "Stems or references" },
-                          ]}
-                          maxBytes={MAX_CLIENT_UPLOAD_BYTES}
-                          buttonClass="inline-block cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf"
+              {withFiles.includes(b) &&
+                (() => {
+                  const list = files.get(b.id) ?? [];
+                  const sent = links.get(b.id) ?? [];
+                  const required = needsFiles.has(b.service_id);
+                  const hasClientFiles = list.some(
+                    (f: BookingFile) =>
+                      f.kind === "client" && f.status === "ready",
+                  );
+                  const missing =
+                    required && !hasClientFiles && sent.length === 0;
+                  return (
+                    <details
+                      open={list.length > 0 || sent.length > 0 || missing}
+                      className="rounded-md border border-edge p-3"
+                    >
+                      <summary className="cursor-pointer text-ink">
+                        Files
+                        {list.length + sent.length
+                          ? ` (${list.length + sent.length})`
+                          : ""}
+                        {missing && (
+                          <span className="text-red-700">
+                            {" "}
+                            · we need your files
+                          </span>
+                        )}
+                      </summary>
+                      <div className="mt-3 space-y-4">
+                        <BookingFiles
+                          booking={b}
+                          files={list}
+                          viewer={{ id: user.id, staff: false, admin: false }}
+                          returnTo="/dashboard"
+                        />
+                        <ClientMaterial
+                          booking={b}
+                          links={sent}
+                          hasClientFiles={hasClientFiles}
+                          required={required}
+                          viewer={{ id: user.id, staff: false }}
+                          returnTo="/dashboard"
+                          uploader={
+                            r2Configured() ? (
+                              <FileUploader
+                                bookingId={b.id}
+                                kinds={[
+                                  { kind: "client", label: "Your files" },
+                                ]}
+                                maxBytes={MAX_CLIENT_UPLOAD_BYTES}
+                                buttonClass="inline-block cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf"
+                              />
+                            ) : undefined
+                          }
                         />
                       </div>
-                    )}
-                  </div>
-                </details>
-              ) : null}
+                    </details>
+                  );
+                })()}
             </li>
           ))}
         </ul>

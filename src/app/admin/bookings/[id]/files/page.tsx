@@ -7,7 +7,8 @@ import { FileUploader } from "@/components/file-uploader";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import { serviceLabel } from "@/lib/booking-detail";
 import { loadBookingDetail } from "@/lib/bookings";
-import { loadFiles } from "@/lib/deliveries";
+import { loadFiles, loadLinks } from "@/lib/deliveries";
+import { ClientMaterial } from "@/components/client-material";
 import {
   formatBytes,
   MAX_STAFF_UPLOAD_BYTES,
@@ -40,7 +41,17 @@ async function Files({
     : null;
   if (!detail) notFound();
   const b = detail.booking;
-  const files = (await loadFiles(admin, [b.id])).get(b.id) ?? [];
+  const [fileMap, linkMap, { data: svc }] = await Promise.all([
+    loadFiles(admin, [b.id]),
+    loadLinks(admin, [b.id]),
+    admin
+      .from("services")
+      .select("needs_client_files")
+      .eq("id", b.service_id)
+      .maybeSingle(),
+  ]);
+  const files = fileMap.get(b.id) ?? [];
+  const links = linkMap.get(b.id) ?? [];
   const { data: used } = await admin.rpc("delivery_storage_bytes");
   const active = b.status === "confirmed" || b.status === "completed";
   const returnTo = `/admin/bookings/${b.id}/files`;
@@ -106,6 +117,25 @@ async function Files({
           )}
         </section>
       )}
+
+      <section className="space-y-3">
+        <h3 className="font-medium text-ink">From the client</h3>
+        <ClientMaterial
+          booking={b}
+          links={links}
+          hasClientFiles={files.some(
+            (f) => f.kind === "client" && f.status === "ready",
+          )}
+          required={Boolean(svc?.needs_client_files)}
+          viewer={{ id: user.id, staff: true }}
+          returnTo={returnTo}
+        />
+        {links.length === 0 &&
+          !files.some((f) => f.kind === "client") &&
+          !svc?.needs_client_files && (
+            <p className="text-sm text-bark">Nothing from the client yet.</p>
+          )}
+      </section>
 
       <section id="files" className="space-y-3">
         <h3 className="font-medium text-ink">Files</h3>

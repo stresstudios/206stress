@@ -51,6 +51,8 @@ export interface Service {
   buffer_minutes: number;
   is_active: boolean;
   sort_order: number;
+  /** The client must send their material (an upload or a link), e.g. mixing. */
+  needs_client_files: boolean;
 }
 
 /** An optional paid extra chosen at checkout, e.g. rush mix and master. */
@@ -158,14 +160,28 @@ export function balanceDueCents(b: BalanceFields): number {
 }
 
 /** A confirmed booking with something left to pay can be paid off online. */
-export function canPayBalance(b: BalanceFields): boolean {
+export function canPayBalance(
+  b: BalanceFields & { pay_in_person?: boolean },
+): boolean {
+  // Cash bookings are settled at the studio, never online.
   return (
+    !b.pay_in_person &&
     (b.status === "confirmed" || b.status === "completed") &&
     balanceDueCents(b) > 0
   );
 }
 
 export type FileKind = "preview" | "final" | "client";
+
+/** A link a client sent instead of uploading (Drive, Dropbox, WeTransfer...). */
+export interface BookingLink {
+  id: string;
+  booking_id: string;
+  url: string;
+  label: string | null;
+  added_by: string;
+  created_at: string;
+}
 
 export interface BookingFile {
   id: string;

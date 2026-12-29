@@ -7,7 +7,9 @@ import { z } from "zod";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import { notifyIfFilesReady, removeFile } from "@/lib/deliveries";
 import { createAdminClient } from "@/lib/supabase/server";
-import type { Booking, BookingFile } from "@/lib/types";
+import { loadBookingDetail } from "@/lib/bookings";
+import { notifyClientLink } from "@/lib/team-alerts";
+import type { Booking, BookingFile, BookingLink } from "@/lib/types";
 
 /** Where to go back to: a path on this site only. */
 function backTo(formData: FormData, notice: string): never {
@@ -83,4 +85,88 @@ export async function setFilesReleased(formData: FormData): Promise<void> {
     );
   }
   backTo(formData, release ? "files_released" : "files_locked");
+}
+
+const LinkInput = z.object({
+  bookingId: z.uuid(),
+  url: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((v) => {
+      try {
+        const u = new URL(v);
+        return u.protocol === "https:" || u.protocol === "http:";
+      } catch {
+        return false;
+      }
+    }),
+  label: z.string().trim().max(200).optional(),
+});
+
+/**
+ * A client sends a link to their files (Google Drive, Dropbox,
+ * WeTransfer...) instead of uploading, e.g. when they're too big. Only the
+ * person who booked can add one, on a confirmed or finished booking.
+ */
+export async function addLink(formData: FormData): Promise<void> {
+  const user = await getSessionUser();
+  if (!user) throw new Error("Forbidden");
+  const parsed = LinkInput.safeParse({
+    bookingId: formData.get("bookingId"),
+    url: formData.get("url"),
+    label: formData.get("label") || undefined,
+  });
+  if (!parsed.success) backTo(formData, "link_invalid");
+  const { bookingId, url, label } = parsed.data;
+
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("bookings")
+    .select("*")
+    .eq("id", bookingId)
+    .maybeSingle();
+  const b = data as Booking | null;
+  if (
+    !b ||
+    b.customer_id !== user.id ||
+    !["confirmed", "completed"].includes(b.status)
+  )
+    backTo(formData, "error");
+  const { error } = await admin
+    .from("booking_links")
+    .insert({
+      booking_id: bookingId,
+      url,
+      label: label || null,
+      added_by: user.id,
+    });
+  if (error) {
+    console.error("[files] add link failed", error);
+    backTo(formData, "error");
+  }
+  after(async () => {
+    const detail = await loadBookingDetail(createAdminClient(), bookingId);
+    if (detail) await notifyClientLink(detail, url, label || null);
+  });
+  backTo(formData, "link_added");
+}
+
+/** Removes a link: whoever added it, or staff. */
+export async function removeLink(formData: FormData): Promise<void> {
+  const user = await getSessionUser();
+  if (!user) throw new Error("Forbidden");
+  const id = z.uuid().safeParse(formData.get("linkId"));
+  if (!id.success) backTo(formData, "error");
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("booking_links")
+    .select("*")
+    .eq("id", id.data)
+    .maybeSingle();
+  const link = data as BookingLink | null;
+  if (!link || (!isStaff(user) && link.added_by !== user.id))
+    backTo(formData, "error");
+  await admin.from("booking_links").delete().eq("id", link.id);
+  backTo(formData, "link_removed");
 }

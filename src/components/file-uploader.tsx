@@ -34,7 +34,8 @@ const TRIES = 4;
 const ERRORS: Record<string, string> = {
   storage_full:
     "Storage is full right now. Ask the studio to clear some space, then try again.",
-  too_large: "That file is too big to upload here.",
+  too_large:
+    "That file is too big to upload here. Paste a link to it below instead (Google Drive, Dropbox, WeTransfer).",
   not_allowed: "You can't upload files to this booking.",
   not_configured: "File uploads aren't set up yet.",
   unauthenticated: "Your sign-in expired. Sign in again, then retry.",

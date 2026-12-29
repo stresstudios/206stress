@@ -348,6 +348,24 @@ export function notifyClientUpload(
   });
 }
 
+/** A client sent a link to their files instead of uploading. */
+export function notifyClientLink(
+  d: BookingDetail,
+  url: string,
+  label: string | null,
+) {
+  return send({
+    channel: "bookings",
+    tone: "blue",
+    title: `Client sent a link: ${serviceLabel(d)}`,
+    lines: [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**Link:** ${url}${label ? ` (${label})` : ""}`,
+      `See it at ${serverEnv.appUrl}/admin/bookings/${d.booking.id}/files.`,
+    ],
+  });
+}
+
 function scheduleLines(sessions: BookingDetail[]): string[] {
   const lines = sessions.length
     ? sessions.map((d) => {

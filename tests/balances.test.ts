@@ -36,3 +36,10 @@ describe("balances", () => {
     }
   });
 });
+
+describe("cash bookings", () => {
+  it("are never offered online payment, whatever is owed", () => {
+    expect(canPayBalance({ ...booking(), pay_in_person: true })).toBe(false);
+    expect(canPayBalance({ ...booking(), pay_in_person: false })).toBe(true);
+  });
+});

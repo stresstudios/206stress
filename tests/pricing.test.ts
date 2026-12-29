@@ -19,6 +19,7 @@ const base: Service = {
   buffer_minutes: 0,
   is_active: true,
   sort_order: 0,
+  needs_client_files: false,
 };
 
 describe("2026 price list maths", () => {

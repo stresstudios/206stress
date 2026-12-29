@@ -61,8 +61,12 @@ function objectUrl(
   key: string,
   query: Record<string, string> = {},
 ): URL {
+  // R2_ENDPOINT is only for tests against a local S3-compatible server.
+  const base =
+    process.env.R2_ENDPOINT?.replace(/\/$/, "") ||
+    `https://${cfg.accountId}.r2.cloudflarestorage.com`;
   const url = new URL(
-    `https://${cfg.accountId}.r2.cloudflarestorage.com/${encodeURIComponent(cfg.bucket)}/${encodeKey(key)}`,
+    `${base}/${encodeURIComponent(cfg.bucket)}/${encodeKey(key)}`,
   );
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
   return url;
