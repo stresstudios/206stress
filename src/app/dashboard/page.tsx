@@ -191,6 +191,13 @@ async function StaffSessions({ user }: { user: SessionUser }) {
         </>
       )}
       <p className="text-sm text-bark">
+        Finished a mix, photos or video?{" "}
+        <Link href="/admin/deliver" className="underline hover:text-leaf">
+          Deliver files to the customer
+        </Link>
+        .
+      </p>
+      <p className="text-sm text-bark">
         Can&apos;t make one? Offer it to the team from{" "}
         <Link href="/admin" className="underline hover:text-leaf">
           the team portal

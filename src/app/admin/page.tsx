@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -383,6 +384,19 @@ async function Admin({
         </p>
       )}
       <CalendarNotice status={params.calendar} />
+      <Link
+        href="/admin/deliver"
+        className="flex items-center justify-between rounded-lg border border-edge p-4 text-sm hover:border-leaf"
+      >
+        <span>
+          <span className="block font-medium text-ink">Deliver files</span>
+          <span className="text-bark">
+            Send mixes, full songs, tagged previews, photos and videos to a
+            customer.
+          </span>
+        </span>
+        <span className="text-leaf">Open →</span>
+      </Link>
 
       <section id="work" className="space-y-3">
         <h2 className="font-medium text-ink">Up for grabs</h2>

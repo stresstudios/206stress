@@ -48,8 +48,8 @@ async function Files({
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/admin" className="text-sm text-leaf underline">
-          ← Back to admin
+        <Link href="/admin/deliver" className="text-sm text-leaf underline">
+          ← All customers
         </Link>
         <h2 className="mt-2 text-lg font-medium text-ink">
           {serviceLabel(detail)} for {detail.customerName}
@@ -87,8 +87,14 @@ async function Files({
             <FileUploader
               bookingId={b.id}
               kinds={[
-                { kind: "preview", label: "Preview" },
-                { kind: "final", label: "Final" },
+                {
+                  kind: "preview",
+                  label: "Preview: tagged MP3, watermarked photo or clip",
+                },
+                {
+                  kind: "final",
+                  label: "Final: WAV, edited photos, edited video",
+                },
               ]}
               maxBytes={MAX_STAFF_UPLOAD_BYTES}
               buttonClass={button}
