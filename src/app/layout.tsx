@@ -77,7 +77,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col font-sans">
         <LogoBackdrop />
-        <AdSense />
+        <Suspense fallback={null}>
+          <AdSense />
+        </Suspense>
         <header className="border-b border-edge">
           <nav className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-sm text-bark">
             <Link
