@@ -234,7 +234,7 @@ export type StaffChange =
     }
   | { kind: "voided"; amountCents: number; by: string }
   | { kind: "quote"; by: string }
-  | { kind: "price"; previousCents: number; by: string }
+  | { kind: "price"; previousBalanceCents: number; by: string }
   | { kind: "offered"; by: string }
   | { kind: "taken"; fromStaffId: string; fromName: string; by: string }
   | { kind: "claimed"; by: string }
@@ -296,7 +296,7 @@ export async function runStaffChangeSideEffects(
       );
       break;
     case "price":
-      tasks.push(notifyPriceChanged(detail, change.previousCents, change.by), syncToBase(admin, detail));
+      tasks.push(notifyPriceChanged(detail, change.previousBalanceCents, change.by), syncToBase(admin, detail));
       break;
     case "offered":
       tasks.push(notifySessionOffered(detail, change.by));

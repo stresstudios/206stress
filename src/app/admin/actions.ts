@@ -675,40 +675,43 @@ const Money = z
   .regex(/^\d{1,6}(\.\d{1,2})?$/)
   .transform((v) => Math.round(Number(v) * 100));
 
-const PriceInput = z.object({ bookingId: z.uuid(), price: Money });
+const BalanceInput = z.object({ bookingId: z.uuid(), balance: Money });
 
-/** Changes a booking's final price. Never below what's already been paid. */
-export async function setBookingPrice(formData: FormData): Promise<void> {
+/**
+ * Changes what a client still owes on a booking that isn't paid in full.
+ * Only the remaining balance moves; money already paid is left alone.
+ */
+export async function setBookingBalance(formData: FormData): Promise<void> {
   const actor = await getSessionUser();
   if (actor?.role !== "admin") throw new Error("Forbidden");
-  const parsed = PriceInput.safeParse({
+  const parsed = BalanceInput.safeParse({
     bookingId: formData.get("bookingId"),
-    price: String(formData.get("price") ?? "").trim(),
+    balance: String(formData.get("balance") ?? "").trim(),
   });
-  if (!parsed.success) back("invalid_price");
-  const { bookingId, price: cents } = parsed.data;
+  if (!parsed.success) back("invalid_price", "balances");
+  const { bookingId, balance } = parsed.data;
 
   const admin = createAdminClient();
   const { data: before } = await admin
     .from("bookings")
-    .select("total_cents")
+    .select("balance_cents")
     .eq("id", bookingId)
     .maybeSingle();
-  if (!before) back("status_stale");
-  const { error } = await admin.rpc("set_booking_price", {
+  if (!before) back("status_stale", "balances");
+  const { error } = await admin.rpc("set_booking_balance", {
     p_booking: bookingId,
-    p_total_cents: cents,
+    p_balance_cents: balance,
   });
   if (error) {
-    if (error.message === "invalid_amount") back("price_below_paid");
-    if (error.message === "not_priceable") back("status_stale");
-    console.error("[admin] price change failed", error);
-    back("error");
+    if (error.message === "not_priceable") back("not_editable", "balances");
+    if (error.message === "invalid_amount") back("invalid_price", "balances");
+    console.error("[admin] balance change failed", error);
+    back("error", "balances");
   }
-  if (cents !== before.total_cents) {
+  if (balance !== before.balance_cents) {
     sideEffects(bookingId, {
       kind: "price",
-      previousCents: before.total_cents as number,
+      previousBalanceCents: before.balance_cents as number,
       by: nameOf(actor),
     });
   }

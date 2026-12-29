@@ -34,10 +34,13 @@ interface Alert {
   discordEmbed?: object;
 }
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (s: string, n: number) =>
+  s.length > n ? `${s.slice(0, n - 1)}…` : s;
 
 /** The Discord version of an alert. Exported for tests. */
-export const alertEmbed = (a: Pick<Alert, "tone" | "title" | "lines" | "link">) => ({
+export const alertEmbed = (
+  a: Pick<Alert, "tone" | "title" | "lines" | "link">,
+) => ({
   title: clip(a.title, 256),
   description: clip(a.lines.join("\n"), 4096),
   color: DISCORD_COLOR[a.tone],
@@ -46,7 +49,10 @@ export const alertEmbed = (a: Pick<Alert, "tone" | "title" | "lines" | "link">) 
 });
 
 const larkConfigured = (channel: LarkChannel) =>
-  Boolean(process.env[`LARK_${channel.toUpperCase()}_WEBHOOK_URL`] || process.env.LARK_BOOKINGS_WEBHOOK_URL);
+  Boolean(
+    process.env[`LARK_${channel.toUpperCase()}_WEBHOOK_URL`] ||
+    process.env.LARK_BOOKINGS_WEBHOOK_URL,
+  );
 
 /**
  * Sends an alert everywhere that is set up. One channel failing doesn't stop
@@ -62,7 +68,9 @@ async function send(a: Alert): Promise<boolean> {
     tasks.push(postCard(a.channel, card(a.tone, a.title, a.lines, a.link)));
   }
   if (!tasks.length) {
-    console.warn(`[alerts] no Discord or Lark webhook set up; "${a.title}" skipped`);
+    console.warn(
+      `[alerts] no Discord or Lark webhook set up; "${a.title}" skipped`,
+    );
     return false;
   }
   const results = await Promise.allSettled(tasks);
@@ -114,7 +122,9 @@ export function notifyBookingConfirmed(d: BookingDetail) {
     lines: [
       ...sessionLines(d),
       paidLine(b),
-      ...(b.notes ? [`**${isRequest ? "Project details" : "Notes"}:** ${b.notes}`] : []),
+      ...(b.notes
+        ? [`**${isRequest ? "Project details" : "Notes"}:** ${b.notes}`]
+        : []),
     ],
     discordEmbed: bookingEmbed(d),
   });
@@ -130,11 +140,16 @@ export interface ReceiptInput {
 }
 
 /** A payment came in. `balance` marks money paid after confirmation. */
-export function notifyPaymentReceipt(d: BookingDetail, payment: ReceiptInput, balance = false) {
+export function notifyPaymentReceipt(
+  d: BookingDetail,
+  payment: ReceiptInput,
+  balance = false,
+) {
   const { booking: b } = d;
   const kind = balance
     ? "Balance payment"
-    : b.quote_required || (b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents)
+    : b.quote_required ||
+        (b.payment_option === "deposit" && b.amount_paid_cents < b.total_cents)
       ? "Deposit"
       : "Payment";
   return send({
@@ -154,7 +169,11 @@ export function notifyPaymentReceipt(d: BookingDetail, payment: ReceiptInput, ba
 }
 
 /** A payment staff marked by mistake was taken back off the booking. */
-export function notifyPaymentVoided(d: BookingDetail, amountCents: number, by: string) {
+export function notifyPaymentVoided(
+  d: BookingDetail,
+  amountCents: number,
+  by: string,
+) {
   return send({
     channel: "finance",
     tone: "grey",
@@ -185,7 +204,11 @@ export function notifyQuoteSet(d: BookingDetail, by: string) {
 }
 
 /** Money arrived for a booking that can no longer be honoured. */
-export function notifyPaymentConflict(d: BookingDetail, squarePaymentId: string, amountCents: number) {
+export function notifyPaymentConflict(
+  d: BookingDetail,
+  squarePaymentId: string,
+  amountCents: number,
+) {
   return send({
     channel: "finance",
     tone: "red",
@@ -200,7 +223,11 @@ export function notifyPaymentConflict(d: BookingDetail, squarePaymentId: string,
 }
 
 /** Staff cancelled a booking. Refunds are made in Square by hand. */
-export function notifyBookingCancelled(d: BookingDetail, by: string, reason: string | null) {
+export function notifyBookingCancelled(
+  d: BookingDetail,
+  by: string,
+  reason: string | null,
+) {
   const { booking: b } = d;
   return send({
     channel: "bookings",
@@ -242,11 +269,17 @@ export function notifySessionTaken(d: BookingDetail, from: string, to: string) {
 }
 
 /** Someone on the team claimed a paid request, or let it go again. */
-export function notifyRequestClaim(d: BookingDetail, by: string, released: boolean) {
+export function notifyRequestClaim(
+  d: BookingDetail,
+  by: string,
+  released: boolean,
+) {
   return send({
     channel: "bookings",
     tone: released ? "orange" : "green",
-    title: released ? `Request open again: ${serviceLabel(d)}` : `Request claimed: ${serviceLabel(d)}`,
+    title: released
+      ? `Request open again: ${serviceLabel(d)}`
+      : `Request claimed: ${serviceLabel(d)}`,
     lines: [
       `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
       `**Service:** ${serviceLabel(d)}`,
@@ -257,17 +290,22 @@ export function notifyRequestClaim(d: BookingDetail, by: string, released: boole
   });
 }
 
-/** An admin changed what a booking costs. */
-export function notifyPriceChanged(d: BookingDetail, previousCents: number, by: string) {
+/** An admin changed what a client still owes. */
+export function notifyPriceChanged(
+  d: BookingDetail,
+  previousBalanceCents: number,
+  by: string,
+) {
+  const { booking: b } = d;
   return send({
     channel: "finance",
     tone: "turquoise",
-    title: `Price changed: ${formatMoney(previousCents, d.booking.currency)} → ${formatMoney(d.booking.total_cents, d.booking.currency)}`,
+    title: `Balance changed: ${formatMoney(previousBalanceCents, b.currency)} → ${formatMoney(b.balance_cents, b.currency)}`,
     lines: [
       `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
       `**Service:** ${serviceLabel(d)}`,
-      `**When:** ${formatWhen(d.booking, publicEnv.studioTimezone)}`,
-      paidLine(d.booking),
+      `**When:** ${formatWhen(b, publicEnv.studioTimezone)}`,
+      paidLine(b),
       `**Changed by:** ${by}`,
     ],
   });
@@ -281,7 +319,9 @@ function scheduleLines(sessions: BookingDetail[]): string[] {
           `**${formatWhen(d.booking, publicEnv.studioTimezone)}**\n` +
           `${serviceLabel(d)} with ${d.customerName}\n` +
           `Team: ${d.staffNames.join(", ") || "unassigned"}` +
-          (balance ? `\nBalance due on the day: ${formatMoney(balance, d.booking.currency)}` : "")
+          (balance
+            ? `\nBalance due on the day: ${formatMoney(balance, d.booking.currency)}`
+            : "")
         );
       })
     : ["No sessions booked."];
@@ -289,9 +329,19 @@ function scheduleLines(sessions: BookingDetail[]): string[] {
 }
 
 /** The schedule as a Lark card, used to reply to "schedule" in Lark. */
-export const scheduleCard = (title: string, sessions: BookingDetail[]): LarkCard =>
-  card("orange", title, scheduleLines(sessions));
+export const scheduleCard = (
+  title: string,
+  sessions: BookingDetail[],
+): LarkCard => card("orange", title, scheduleLines(sessions));
 
 /** The daily "tomorrow's sessions" post. */
-export const postScheduleReminder = (title: string, sessions: BookingDetail[]) =>
-  send({ channel: "schedule", tone: "orange", title, lines: scheduleLines(sessions) });
+export const postScheduleReminder = (
+  title: string,
+  sessions: BookingDetail[],
+) =>
+  send({
+    channel: "schedule",
+    tone: "orange",
+    title,
+    lines: scheduleLines(sessions),
+  });

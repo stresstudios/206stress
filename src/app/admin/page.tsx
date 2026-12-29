@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import { loadBookingDetails } from "@/lib/bookings";
 import { serviceLabel } from "@/lib/booking-detail";
-import { BookingActions } from "./booking-actions";
+import { BookingActions, EditBalance } from "./booking-actions";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
@@ -83,9 +83,10 @@ const NOTICES: Record<string, string> = {
   claimed: "Claimed. The request is yours and the team was alerted.",
   already_claimed: "Someone else claimed that request first.",
   released: "Released. The request is open for the team to claim again.",
-  price_saved: "Price saved. The client's balance has been updated.",
-  price_below_paid:
-    "The price can't be less than what the client has already paid. Refund the difference in Square instead.",
+  price_saved:
+    "Balance updated. The deposit they paid is unchanged; they now owe the new amount.",
+  not_editable:
+    "Only bookings with a balance still owed can be edited. Paid-in-full bookings, and quotes still waiting for a price, can't.",
   deposit_too_high: "The deposit can't be more than the price.",
   invalid_price: "Check the price: use dollars and cents, like 120 or 99.50.",
   prices_saved:
@@ -504,6 +505,7 @@ async function Admin({
                       </button>
                     </form>
                   )}
+                  {isAdmin && <EditBalance booking={b} />}
                   {!b.quote_required && b.balance_cents > 0 && (
                     <form action={requestBalance}>
                       <input type="hidden" name="bookingId" value={b.id} />
@@ -889,7 +891,7 @@ async function Admin({
             </h2>
             <p className="text-sm text-bark">
               What customers pay from now on. Bookings already made keep their
-              price; change one with Edit price on the booking.
+              price; change one with Edit balance on the booking.
             </p>
             <ul className="divide-y divide-edge rounded-lg border border-edge">
               {allServices.map((s) => (

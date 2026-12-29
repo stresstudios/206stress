@@ -1,10 +1,11 @@
 import type { BookingDetail } from "@/lib/booking-detail";
+import { formatMoney } from "@/lib/time";
 import {
   claimRequest,
   deleteBooking,
   offerSession,
   releaseRequest,
-  setBookingPrice,
+  setBookingBalance,
   setBookingStatus,
   takeSession,
 } from "./actions";
@@ -47,6 +48,52 @@ function ActionButton({
         {label}
       </button>
     </form>
+  );
+}
+
+/**
+ * Admins only: raise or lower what a client still owes. Shown only while a
+ * balance is owed; money already paid is never changed.
+ */
+export function EditBalance({
+  booking: b,
+}: {
+  booking: BookingDetail["booking"];
+}) {
+  const editable =
+    (b.status === "confirmed" || b.status === "completed") &&
+    !b.quote_required &&
+    b.balance_cents > 0;
+  if (!editable) return null;
+  return (
+    <details>
+      <summary className={summary}>Edit balance…</summary>
+      <form
+        action={setBookingBalance}
+        className="mt-2 w-64 space-y-2 rounded-md border border-edge bg-white p-3 text-xs"
+      >
+        <input type="hidden" name="bookingId" value={b.id} />
+        <p className="text-bark">
+          Paid so far: {formatMoney(b.amount_paid_cents, b.currency)} (not
+          changed)
+        </p>
+        <label className="flex items-center gap-2 text-bark">
+          <span>Still owed $</span>
+          <input
+            name="balance"
+            inputMode="decimal"
+            required
+            pattern="\d+(\.\d{1,2})?"
+            defaultValue={(b.balance_cents / 100).toFixed(2)}
+            aria-label="Remaining balance"
+            className="w-24 rounded-md border border-edge px-2 py-1 text-ink"
+          />
+        </label>
+        <button type="submit" className={small}>
+          Save balance
+        </button>
+      </form>
+    </details>
   );
 }
 
@@ -101,35 +148,7 @@ export function BookingActions({
           label="Release"
         />
       )}
-      {isAdmin && (b.status === "confirmed" || b.status === "completed") && (
-        <details>
-          <summary className={summary}>Edit price…</summary>
-          <form
-            action={setBookingPrice}
-            className="mt-2 w-60 space-y-2 rounded-md border border-edge bg-white p-3 text-xs"
-          >
-            <input type="hidden" name="bookingId" value={b.id} />
-            <label className="flex items-center gap-2 text-bark">
-              <span>Final price $</span>
-              <input
-                name="price"
-                inputMode="decimal"
-                required
-                pattern="\d+(\.\d{1,2})?"
-                defaultValue={(b.total_cents / 100).toFixed(2)}
-                className="w-24 rounded-md border border-edge px-2 py-1 text-ink"
-              />
-            </label>
-            <p className="text-bark">
-              At least the {(b.amount_paid_cents / 100).toFixed(2)} already
-              paid. Refunds are made in Square.
-            </p>
-            <button type="submit" className={small}>
-              Save price
-            </button>
-          </form>
-        </details>
-      )}
+      {isAdmin && <EditBalance booking={b} />}
       {b.status === "confirmed" && (
         <form action={setBookingStatus}>
           <input type="hidden" name="bookingId" value={b.id} />

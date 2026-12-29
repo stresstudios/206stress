@@ -194,9 +194,10 @@ On `/admin`, each booking has buttons for the team:
 - **Delete…** (admins only) removes a booking for good. Only bookings with
   no money taken can be deleted; paid bookings are cancelled so payment records
   are kept.
-- **Edit price…** (admins only) changes the final price of a booked session
-  or request. It can't go below what the client has paid (refund the rest in
-  Square), and it settles a quote that was still waiting for a price.
+- **Edit balance…** (admins only) raises or lowers what a client still owes
+  on a booking that isn't paid in full. The deposit or anything else already
+  paid is never changed, and paid-in-full bookings can't be edited. Quotes
+  still waiting for a price use the quote form under "Balances due".
 
 ### Who gets the work
 
