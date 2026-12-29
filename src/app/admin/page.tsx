@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdminNav } from "./admin-nav";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -1225,59 +1226,6 @@ async function Admin({
         </>
       )}
     </div>
-  );
-}
-
-const NAV_TEAM: [string, string][] = [
-  ["#work", "Up for grabs"],
-  ["#upcoming", "Upcoming"],
-  ["#requests", "Requests"],
-  ["#past", "Past"],
-  ["#balances", "Balances"],
-  ["#paid", "Paid at studio"],
-  ["#calendars", "Calendars"],
-];
-const NAV_ADMIN: [string, string][] = [
-  ["#manual", "Add cash booking"],
-  ["#sessions", "Who runs what"],
-  ["#prices", "Prices"],
-  ["#limits", "Length limits"],
-  ["#team", "Team"],
-];
-
-/** Jump links to each part of this long page, kept on screen while scrolling. */
-function AdminNav({ isAdmin }: { isAdmin: boolean }) {
-  const link =
-    "whitespace-nowrap rounded-md px-2.5 py-1 text-bark hover:bg-moss hover:text-ink";
-  return (
-    <nav
-      aria-label="Admin sections"
-      className="sticky top-0 z-10 -mx-4 border-b border-edge bg-white/95 px-4 py-2 backdrop-blur"
-    >
-      <div className="flex flex-wrap items-center gap-1 text-sm">
-        <Link
-          href="/admin/deliver"
-          className="whitespace-nowrap rounded-md bg-forest px-2.5 py-1 font-medium text-white hover:bg-forest-deep"
-        >
-          Deliver files
-        </Link>
-        {NAV_TEAM.map(([href, label]) => (
-          <a key={href} href={href} className={link}>
-            {label}
-          </a>
-        ))}
-        {isAdmin && (
-          <>
-            <span aria-hidden="true" className="mx-1 h-4 w-px bg-edge/40" />
-            {NAV_ADMIN.map(([href, label]) => (
-              <a key={href} href={href} className={link}>
-                {label}
-              </a>
-            ))}
-          </>
-        )}
-      </div>
-    </nav>
   );
 }
 
