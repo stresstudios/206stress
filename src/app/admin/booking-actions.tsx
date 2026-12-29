@@ -1,14 +1,17 @@
 import Link from "next/link";
 import type { BookingDetail } from "@/lib/booking-detail";
 import { formatMoney } from "@/lib/time";
+import { MANUAL_METHOD_LABEL } from "@/lib/types";
 import {
   claimRequest,
   deleteBooking,
+  markPaidInPerson,
   offerSession,
   releaseRequest,
   setBookingBalance,
   setBookingStatus,
   takeSession,
+  undoPaidInPerson,
 } from "./actions";
 
 const small =
@@ -119,6 +122,11 @@ export function BookingActions({
   const mine = detail.staffIds.includes(viewerId);
   const isRequest =
     !isSession && (b.status === "confirmed" || b.status === "completed");
+  // Cash bookings are paid at the studio: staff mark them paid, which
+  // unlocks the client's final files.
+  const active = b.status === "confirmed" || b.status === "completed";
+  const cashUnpaid = active && b.pay_in_person && !b.paid_in_person_at;
+  const cashPaid = active && b.pay_in_person && Boolean(b.paid_in_person_at);
   return (
     <div className="flex flex-wrap items-start gap-2">
       {(b.status === "confirmed" || b.status === "completed") && (
@@ -155,7 +163,66 @@ export function BookingActions({
         />
       )}
       {isAdmin && <EditBalance booking={b} />}
-      {b.status === "confirmed" && (
+      {cashUnpaid && (
+        <details>
+          <summary className={summary}>
+            {b.status === "confirmed" ? "Mark paid / done…" : "Mark paid…"}
+          </summary>
+          <form
+            action={markPaidInPerson}
+            className="mt-2 w-72 space-y-2 rounded-md border border-edge bg-white p-3 text-xs"
+          >
+            <input type="hidden" name="bookingId" value={b.id} />
+            <p className="text-bark">
+              Paid at the studio
+              {b.balance_cents > 0 &&
+                ` (${formatMoney(b.balance_cents, b.currency)} will be recorded)`}
+              . This unlocks the client&apos;s final files and tells the finance
+              channel.
+            </p>
+            <select
+              name="method"
+              defaultValue="cash"
+              aria-label="How they paid"
+              className="w-full rounded-md border border-edge px-2 py-1 text-ink"
+            >
+              {Object.entries(MANUAL_METHOD_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-wrap gap-2">
+              {b.status === "confirmed" && (
+                <button
+                  type="submit"
+                  name="complete"
+                  value="1"
+                  className={small}
+                >
+                  Mark paid &amp; done
+                </button>
+              )}
+              <button type="submit" name="complete" value="0" className={small}>
+                Mark paid only
+              </button>
+            </div>
+          </form>
+        </details>
+      )}
+      {cashPaid && (
+        <span className="rounded-md bg-moss px-3 py-1 text-xs text-leaf">
+          ✓ Paid at the studio
+        </span>
+      )}
+      {cashPaid && isAdmin && (
+        <ActionButton
+          action={undoPaidInPerson}
+          bookingId={b.id}
+          label="Undo paid"
+        />
+      )}
+      {b.status === "confirmed" && !cashUnpaid && (
         <form action={setBookingStatus}>
           <input type="hidden" name="bookingId" value={b.id} />
           <input type="hidden" name="to" value="completed" />

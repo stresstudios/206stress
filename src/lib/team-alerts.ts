@@ -94,7 +94,9 @@ function sessionLines(d: BookingDetail): string[] {
 /** "Paid $90 of $180 (balance due $90)", or the deposit-only wording for quotes. */
 function paidLine(b: BookingDetail["booking"]): string {
   if (b.pay_in_person)
-    return "**Paid:** cash, in person at the studio (added by an admin)";
+    return b.paid_in_person_at
+      ? "**Paid:** in person at the studio"
+      : "**Paid:** not yet, paying in person at the studio";
   if (b.quote_required) {
     return `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} deposit. **Final price still to be quoted.**`;
   }
@@ -167,6 +169,32 @@ export function notifyPaymentReceipt(
       ...(payment.note ? [`**Note:** ${payment.note}`] : []),
     ],
     link: payment.receiptUrl ?? undefined,
+  });
+}
+
+/** Staff marked a cash booking paid at the studio (and maybe done). */
+export function notifyPaidInPerson(
+  d: BookingDetail,
+  amountCents: number,
+  method: string,
+  by: string,
+  completed: boolean,
+) {
+  const b = d.booking;
+  return send({
+    channel: "finance",
+    tone: "green",
+    title:
+      amountCents > 0
+        ? `Paid at the studio: ${formatMoney(amountCents, b.currency)}`
+        : "Cash booking marked paid",
+    lines: [
+      `**Client:** ${d.customerName}`,
+      `**Service:** ${serviceLabel(d)}`,
+      `**Session:** ${formatWhen(b, publicEnv.studioTimezone)}`,
+      `**Paid by:** ${method}, marked paid by ${by}${completed ? " (and marked done)" : ""}`,
+      "Final files are now unlocked for the client.",
+    ],
   });
 }
 

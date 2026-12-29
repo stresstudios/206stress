@@ -61,6 +61,8 @@ describe("final files unlock", () => {
     expect(finalsUnlocked(cash)).toBe(false);
     expect(lockReason(cash)).toBe("release");
     expect(finalsUnlocked({ ...cash, files_released_at: "2027-01-09T00:00:00Z" })).toBe(true);
+    // Marking it paid at the studio unlocks them too.
+    expect(finalsUnlocked({ ...cash, paid_in_person_at: "2027-01-09T00:00:00Z" })).toBe(true);
   });
 
   it("never on cancelled or unpaid holds", () => {

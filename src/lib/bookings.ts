@@ -21,6 +21,7 @@ import {
   notifyBookingConfirmed,
   notifyPaymentConflict,
   notifyPaymentReceipt,
+  notifyPaidInPerson,
   notifyPaymentVoided,
   notifyPriceChanged,
   notifyQuoteSet,
@@ -263,6 +264,14 @@ export type StaffChange =
       by: string;
     }
   | { kind: "voided"; amountCents: number; by: string }
+  | {
+      kind: "paid_in_person";
+      paymentId: string | null;
+      amountCents: number;
+      method: string;
+      by: string;
+      completed: boolean;
+    }
   | { kind: "quote"; by: string }
   | { kind: "price"; previousBalanceCents: number; by: string }
   | { kind: "offered"; by: string }
@@ -312,6 +321,36 @@ export async function runStaffChangeSideEffects(
         syncToBase(admin, detail),
       );
       break;
+    case "paid_in_person":
+      tasks.push(
+        notifyPaidInPerson(
+          detail,
+          change.amountCents,
+          change.method,
+          change.by,
+          change.completed,
+        ),
+        syncToBase(admin, detail),
+      );
+      if (change.paymentId) {
+        const paymentId = change.paymentId;
+        tasks.push(
+          emailCustomer(
+            admin,
+            detail,
+            "receipt",
+            (b) =>
+              paymentReceiptEmail(
+                b,
+                change.amountCents,
+                change.method.toLowerCase(),
+                null,
+              ),
+            paymentId,
+          ),
+        );
+      }
+      break;
     case "voided":
       tasks.push(
         notifyPaymentVoided(detail, change.amountCents, change.by),
@@ -352,6 +391,7 @@ export async function runStaffChangeSideEffects(
   // A payment, quote or balance change may have just paid the booking off.
   if (
     change.kind === "payment" ||
+    change.kind === "paid_in_person" ||
     change.kind === "quote" ||
     change.kind === "price"
   ) {

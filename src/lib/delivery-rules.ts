@@ -34,19 +34,20 @@ type Lockable = Pick<
   | "quote_required"
   | "balance_cents"
   | "files_released_at"
->;
+> & { paid_in_person_at?: string | null };
 
 const active = (b: Pick<Booking, "status">) =>
   b.status === "confirmed" || b.status === "completed";
 
 /**
  * Finals unlock once the booking is paid off: nothing left to pay and no
- * quote still waiting for a price. The site doesn't track money for cash
- * bookings, so those unlock only when an admin releases them.
+ * quote still waiting for a price. Cash bookings unlock when staff mark
+ * them paid at the studio, or an admin releases the files early.
  */
 export function finalsUnlocked(b: Lockable): boolean {
   if (!active(b)) return false;
-  if (b.pay_in_person) return b.files_released_at !== null;
+  if (b.pay_in_person)
+    return b.files_released_at !== null || Boolean(b.paid_in_person_at);
   return !b.quote_required && b.balance_cents <= 0;
 }
 

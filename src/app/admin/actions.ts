@@ -298,6 +298,80 @@ export async function markBalancePaid(formData: FormData): Promise<void> {
   });
 }
 
+const PaidInPersonInput = z.object({
+  bookingId: z.uuid(),
+  method: z.enum(["cash", "card_in_person", "transfer", "other"]),
+  complete: z.boolean(),
+});
+
+/**
+ * Cash bookings: marks them paid at the studio, and done too if asked.
+ * Records any balance still owed, unlocks the final files (emailing the
+ * client that they're ready) and tells the finance channel.
+ */
+export async function markPaidInPerson(formData: FormData): Promise<void> {
+  const actor = await requireStaffAction();
+  const parsed = PaidInPersonInput.safeParse({
+    bookingId: formData.get("bookingId"),
+    method: formData.get("method") ?? "cash",
+    complete: formData.get("complete") === "1",
+  });
+  if (!parsed.success) redirect("/admin?notice=error");
+  const { bookingId, method, complete } = parsed.data;
+
+  const { data, error } = await createAdminClient()
+    .rpc("mark_paid_in_person", {
+      p_booking: bookingId,
+      p_actor: actor.id,
+      p_method: method,
+      p_complete: complete,
+    })
+    .single<{ payment_id: string | null; amount_cents: number }>();
+  if (error || !data) {
+    const code = error?.message;
+    redirect(
+      `/admin?notice=${code === "already_paid" ? "already_paid" : code === "not_payable" ? "not_payable" : "error"}`,
+    );
+  }
+  after(() =>
+    runStaffChangeSideEffects(createAdminClient(), bookingId, {
+      kind: "paid_in_person",
+      paymentId: data.payment_id,
+      amountCents: data.amount_cents,
+      method: MANUAL_METHOD_LABEL[method],
+      by: nameOf(actor),
+      completed: complete,
+    }).catch((err) => console.error("[admin] side effects failed", err)),
+  );
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  redirect(`/admin?notice=${complete ? "paid_and_done" : "paid_in_person"}`);
+}
+
+/**
+ * Admins only: takes back "paid at the studio" on a cash booking marked by
+ * mistake, locking the finals again. A recorded payment is undone
+ * separately, under "Marked paid by staff".
+ */
+export async function undoPaidInPerson(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const bookingId = z.uuid().safeParse(formData.get("bookingId"));
+  if (!bookingId.success) redirect("/admin?notice=error");
+  await createAdminClient()
+    .from("bookings")
+    .update({
+      paid_in_person_at: null,
+      paid_in_person_by: null,
+      files_notified_at: null,
+    })
+    .eq("id", bookingId.data)
+    .eq("pay_in_person", true);
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  redirect("/admin?notice=paid_undone");
+}
+
 /** Sets the final price on quote-priced work, opening a balance for the client. */
 export async function setQuotedPrice(formData: FormData): Promise<void> {
   const actor = await requireStaffAction();

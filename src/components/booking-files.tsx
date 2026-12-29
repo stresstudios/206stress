@@ -117,14 +117,16 @@ export function BookingFiles({ booking: b, files, viewer, returnTo }: Props) {
           {unlocked ? "unlocked for the client" : "locked for the client"}
           {b.pay_in_person
             ? unlocked
-              ? " (released by an admin)."
-              : ": this is a cash booking, so an admin releases them once paid."
+              ? b.paid_in_person_at
+                ? " (paid at the studio)."
+                : " (released early by an admin)."
+              : ": this is a cash booking, so they unlock when it's marked paid on /admin."
             : unlocked
               ? " (paid in full)."
               : ` until ${b.quote_required ? "the quote is set and paid" : `the ${formatMoney(due, b.currency)} balance is paid`}.`}
         </p>
       )}
-      {viewer.admin && b.pay_in_person && (
+      {viewer.admin && b.pay_in_person && !b.paid_in_person_at && (
         <form action={setFilesReleased}>
           <input type="hidden" name="bookingId" value={b.id} />
           <input type="hidden" name="returnTo" value={returnTo} />
@@ -134,7 +136,9 @@ export function BookingFiles({ booking: b, files, viewer, returnTo }: Props) {
             value={b.files_released_at ? "0" : "1"}
           />
           <button type="submit" className={small}>
-            {b.files_released_at ? "Lock files again" : "Release files"}
+            {b.files_released_at
+              ? "Lock files again"
+              : "Release files before payment"}
           </button>
         </form>
       )}

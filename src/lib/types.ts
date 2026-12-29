@@ -100,6 +100,9 @@ export interface Booking {
   files_released_at: string | null;
   files_released_by: string | null;
   files_notified_at: string | null;
+  /** Cash bookings: when staff marked it paid at the studio. */
+  paid_in_person_at: string | null;
+  paid_in_person_by: string | null;
   claimed_at: string | null;
   created_at: string;
 }

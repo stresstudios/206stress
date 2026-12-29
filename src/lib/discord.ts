@@ -38,7 +38,7 @@ export function bookingEmbed(d: BookingDetail) {
       {
         name: "Paid",
         value: b.pay_in_person
-          ? "Cash, paid in person (added by an admin)"
+          ? "Paying in person at the studio (added by an admin)"
           : b.quote_required
             ? `${formatMoney(b.amount_paid_cents, b.currency)} deposit (quote needed)`
             : `${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`,

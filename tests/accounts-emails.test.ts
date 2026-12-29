@@ -118,6 +118,8 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
     files_released_at: null,
     files_released_by: null,
     files_notified_at: null,
+    paid_in_person_at: null,
+    paid_in_person_by: null,
   claimed_at: null,
   created_at: "2026-12-01T00:00:00Z",
   ...over,
@@ -264,6 +266,17 @@ describe("cash bookings paid in person", () => {
 
   it("says so in the client's bookings list", () => {
     expect(paymentSummary({ ...booking(), pay_in_person: true, total_cents: 0, amount_paid_cents: 0 })).toBe(
+      "Pay in person at the studio",
+    );
+    expect(
+      paymentSummary({
+        ...booking(),
+        pay_in_person: true,
+        total_cents: 0,
+        amount_paid_cents: 0,
+        paid_in_person_at: "2027-01-09T00:00:00Z",
+      }),
+    ).toBe(
       "Paid in person at the studio",
     );
   });

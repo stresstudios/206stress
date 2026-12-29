@@ -99,6 +99,12 @@ const NOTICES: Record<string, string> = {
     "No account found with that email or phone number. They need to sign up on the site first.",
   error: "Something went wrong. Nothing was changed; please try again.",
   marked_done: "Marked as done.",
+  paid_in_person:
+    "Marked paid at the studio. The client's final files are unlocked and the finance channel has been told.",
+  paid_and_done:
+    "Marked paid and done. The client's final files are unlocked and the finance channel has been told.",
+  already_paid: "Someone already marked that booking paid.",
+  paid_undone: "No longer marked paid. The client's final files are locked again.",
   reopened: "Booking reopened.",
   booking_cancelled:
     "Booking cancelled. The time is free again, it's off the calendars, and the team was alerted. Refund anything owed in Square.",
@@ -262,6 +268,8 @@ async function Admin({
       .select("*")
       .in("status", ["confirmed", "completed"])
       .or("balance_cents.neq.0,quote_required.eq.true")
+      // Cash bookings are marked paid from their own buttons instead.
+      .eq("pay_in_person", false)
       .order("confirmed_at")
       .limit(200),
     admin
