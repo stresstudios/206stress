@@ -396,6 +396,7 @@ async function Admin({
 
   return (
     <div className="space-y-10">
+      <AdminNav isAdmin={isAdmin} />
       {notice && (
         <p
           role="status"
@@ -576,7 +577,7 @@ async function Admin({
         )}
       </section>
 
-      <section className="space-y-3">
+      <section id="paid" className="space-y-3">
         <h2 className="font-medium text-ink">Marked paid by staff</h2>
         {manual.length === 0 ? (
           <p className="text-sm text-bark">No payments recorded by hand yet.</p>
@@ -740,7 +741,7 @@ async function Admin({
         </section>
       )}
 
-      <section className="space-y-3">
+      <section id="upcoming" className="space-y-3">
         <h2 className="font-medium text-ink">Upcoming bookings</h2>
         {bookings.length === 0 ? (
           <p className="text-sm text-bark">Nothing upcoming.</p>
@@ -854,7 +855,7 @@ async function Admin({
         )}
       </section>
 
-      <section className="space-y-3">
+      <section id="requests" className="space-y-3">
         <h2 className="font-medium text-ink">Open requests</h2>
         {requests.length === 0 ? (
           <p className="text-sm text-bark">No paid requests waiting.</p>
@@ -1097,7 +1098,7 @@ async function Admin({
             </ul>
           </section>
 
-          <section className="space-y-3">
+          <section id="limits" className="space-y-3">
             <h2 className="font-medium text-ink">Session length limits</h2>
             <p className="text-sm text-bark">
               Longest session customers can book online. Leave blank for no
@@ -1224,6 +1225,59 @@ async function Admin({
         </>
       )}
     </div>
+  );
+}
+
+const NAV_TEAM: [string, string][] = [
+  ["#work", "Up for grabs"],
+  ["#upcoming", "Upcoming"],
+  ["#requests", "Requests"],
+  ["#past", "Past"],
+  ["#balances", "Balances"],
+  ["#paid", "Paid at studio"],
+  ["#calendars", "Calendars"],
+];
+const NAV_ADMIN: [string, string][] = [
+  ["#manual", "Add cash booking"],
+  ["#sessions", "Who runs what"],
+  ["#prices", "Prices"],
+  ["#limits", "Length limits"],
+  ["#team", "Team"],
+];
+
+/** Jump links to each part of this long page, kept on screen while scrolling. */
+function AdminNav({ isAdmin }: { isAdmin: boolean }) {
+  const link =
+    "whitespace-nowrap rounded-md px-2.5 py-1 text-bark hover:bg-moss hover:text-ink";
+  return (
+    <nav
+      aria-label="Admin sections"
+      className="sticky top-0 z-10 -mx-4 border-b border-edge bg-white/95 px-4 py-2 backdrop-blur"
+    >
+      <div className="flex flex-wrap items-center gap-1 text-sm">
+        <Link
+          href="/admin/deliver"
+          className="whitespace-nowrap rounded-md bg-forest px-2.5 py-1 font-medium text-white hover:bg-forest-deep"
+        >
+          Deliver files
+        </Link>
+        {NAV_TEAM.map(([href, label]) => (
+          <a key={href} href={href} className={link}>
+            {label}
+          </a>
+        ))}
+        {isAdmin && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-edge/40" />
+            {NAV_ADMIN.map(([href, label]) => (
+              <a key={href} href={href} className={link}>
+                {label}
+              </a>
+            ))}
+          </>
+        )}
+      </div>
+    </nav>
   );
 }
 

@@ -34,3 +34,9 @@ body {
   -apple-pay-button-type: pay;
   -apple-pay-button-style: black;
 }
+
+/* Leave room above a section reached by a jump link, so a sticky bar
+   (like the admin page's section links) doesn't cover its heading. */
+main [id] {
+  scroll-margin-top: 4.5rem;
+}
