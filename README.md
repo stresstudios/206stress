@@ -1,7 +1,7 @@
 # Stress Studios booking platform
 
 Online booking for Stress Studios, LLC. Clients pick a service from the price
-list, see only the times when every required team member is free, and lock
+list, see the times when someone on that service's team is free, and lock
 the slot with a deposit or full payment. Work that has no fixed slot (mixing,
 mastering, music videos, reels) is taken as a paid request. The team gets
 booking alerts, receipts and schedule reminders in Discord (and Lark, if set
@@ -53,7 +53,7 @@ Three rules hold the design together:
 
 The studio is hybrid and open 24/7, so there are no opening hours. Any start
 time is offered (every 30 minutes, around the clock) as long as it is at
-least 2 hours away and every required team member is free; sessions may run
+least 2 hours away and someone on the service's team is free; sessions may run
 past midnight. The 2-hour notice is enforced in the database as well as in
 the app. `MIN_NOTICE_MINUTES` and `SLOT_STEP_MINUTES` in
 `src/lib/availability/index.ts` change the notice and the spacing.
@@ -194,6 +194,27 @@ On `/admin`, each booking has buttons for the team:
 - **Delete…** (admins only) removes a booking for good. Only bookings with
   no money taken can be deleted; paid bookings are cancelled so payment records
   are kept.
+- **Edit price…** (admins only) changes the final price of a booked session
+  or request. It can't go below what the client has paid (refund the rest in
+  Square), and it settles a quote that was still waiting for a price.
+
+### Who gets the work
+
+- **Sessions** go to one person. A time is offered when anyone ticked for
+  that service is free; the booking goes to whichever free person has the
+  fewest upcoming sessions, so work is spread evenly.
+- **Offer to team**: whoever runs a session (or an admin) can offer it up.
+  They stay on it until someone takes it. Any other team member can press
+  **Take it** under "Up for grabs"; their Google Calendar is checked first,
+  and the calendar event moves from the old person to the new one.
+- **Paid requests** are first come, first served. Anyone on the team can
+  **Claim** one; the claimer or an admin can **Release** it again.
+- Discord is told when a session is offered, taken, claimed or released.
+
+### Prices
+
+Admins change what each service and add-on costs under "Prices" on
+`/admin`. New prices apply to new bookings; existing bookings keep theirs.
 
 ## Discord
 
@@ -296,9 +317,9 @@ column-privilege level; role changes go through the admin page.
    Engineers sign up on the site, then you add them under Team on `/admin`
    by the email or phone they used. (The admin page lists only the team;
    customers appear there only through their bookings.) Then, under
-   "Who runs each session", tick who must be free for each calendar-booked
-   service. Each person ticked also has to connect a Google Calendar (from
-   `/account` or `/admin`) before that service can be booked.
+   "Who runs each session", tick who can run each calendar-booked service.
+   People ticked are bookable once they connect a Google Calendar (from
+   `/account` or `/admin`); until then they are skipped.
 
 4. **Google.** In Google Cloud, enable the Calendar API and create an OAuth
    client (Web application) with redirect URI

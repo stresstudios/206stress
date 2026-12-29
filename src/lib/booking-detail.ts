@@ -7,7 +7,11 @@ export interface BookingDetail {
   customerName: string;
   customerEmail: string | null;
   customerPhone: string | null;
+  /** Who runs it: the session's team member, or whoever claimed a request. */
   staffNames: string[];
+  staffIds: string[];
+  /** A session currently offered to the rest of the team. */
+  offered: boolean;
   /** Paid extras on this booking, e.g. "Rush mix and master". */
   addonNames: string[];
 }

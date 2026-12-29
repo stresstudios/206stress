@@ -1,5 +1,13 @@
-import type { Booking } from "@/lib/types";
-import { deleteBooking, setBookingStatus } from "./actions";
+import type { BookingDetail } from "@/lib/booking-detail";
+import {
+  claimRequest,
+  deleteBooking,
+  offerSession,
+  releaseRequest,
+  setBookingPrice,
+  setBookingStatus,
+  takeSession,
+} from "./actions";
 
 const small =
   "cursor-pointer rounded-md border border-edge px-3 py-1 text-xs text-ink/85 hover:border-leaf";
@@ -9,16 +17,119 @@ const summary =
   "cursor-pointer list-none rounded-md border border-edge px-3 py-1 text-xs text-ink/85 hover:border-leaf [&::-webkit-details-marker]:hidden";
 
 interface Props {
-  booking: Booking;
+  detail: BookingDetail;
+  /** The signed-in team member. */
+  viewerId: string;
+  isAdmin: boolean;
   /** Admins may delete bookings with no money taken. */
   canDelete: boolean;
 }
 
-/** Mark done, undo, cancel and delete buttons for one booking on /admin. */
-export function BookingActions({ booking: b, canDelete }: Props) {
-  const cancellable = b.status === "confirmed" || b.status === "pending_payment";
+/** One-button form posting a booking id to a server action. */
+function ActionButton({
+  action,
+  bookingId,
+  label,
+  extra,
+}: {
+  action: (formData: FormData) => Promise<void>;
+  bookingId: string;
+  label: string;
+  extra?: Record<string, string>;
+}) {
+  return (
+    <form action={action}>
+      <input type="hidden" name="bookingId" value={bookingId} />
+      {Object.entries(extra ?? {}).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      <button type="submit" className={small}>
+        {label}
+      </button>
+    </form>
+  );
+}
+
+/**
+ * Buttons for one booking on /admin: hand a session over or take one, claim
+ * a request, change the price (admins), mark done, cancel and delete.
+ */
+export function BookingActions({
+  detail,
+  viewerId,
+  isAdmin,
+  canDelete,
+}: Props) {
+  const b = detail.booking;
+  const cancellable =
+    b.status === "confirmed" || b.status === "pending_payment";
+  const isSession = b.starts_at !== null;
+  const upcoming =
+    isSession &&
+    b.status === "confirmed" &&
+    new Date(b.starts_at!) > new Date();
+  const mine = detail.staffIds.includes(viewerId);
+  const isRequest =
+    !isSession && (b.status === "confirmed" || b.status === "completed");
   return (
     <div className="flex flex-wrap items-start gap-2">
+      {upcoming && detail.offered && !mine && (
+        <ActionButton action={takeSession} bookingId={b.id} label="Take it" />
+      )}
+      {upcoming && detail.offered && (mine || isAdmin) && (
+        <ActionButton
+          action={offerSession}
+          bookingId={b.id}
+          label="Withdraw offer"
+          extra={{ withdraw: "1" }}
+        />
+      )}
+      {upcoming && !detail.offered && (mine || isAdmin) && (
+        <ActionButton
+          action={offerSession}
+          bookingId={b.id}
+          label="Offer to team"
+        />
+      )}
+      {isRequest && !b.claimed_by && (
+        <ActionButton action={claimRequest} bookingId={b.id} label="Claim" />
+      )}
+      {isRequest && b.claimed_by && (b.claimed_by === viewerId || isAdmin) && (
+        <ActionButton
+          action={releaseRequest}
+          bookingId={b.id}
+          label="Release"
+        />
+      )}
+      {isAdmin && (b.status === "confirmed" || b.status === "completed") && (
+        <details>
+          <summary className={summary}>Edit price…</summary>
+          <form
+            action={setBookingPrice}
+            className="mt-2 w-60 space-y-2 rounded-md border border-edge bg-white p-3 text-xs"
+          >
+            <input type="hidden" name="bookingId" value={b.id} />
+            <label className="flex items-center gap-2 text-bark">
+              <span>Final price $</span>
+              <input
+                name="price"
+                inputMode="decimal"
+                required
+                pattern="\d+(\.\d{1,2})?"
+                defaultValue={(b.total_cents / 100).toFixed(2)}
+                className="w-24 rounded-md border border-edge px-2 py-1 text-ink"
+              />
+            </label>
+            <p className="text-bark">
+              At least the {(b.amount_paid_cents / 100).toFixed(2)} already
+              paid. Refunds are made in Square.
+            </p>
+            <button type="submit" className={small}>
+              Save price
+            </button>
+          </form>
+        </details>
+      )}
       {b.status === "confirmed" && (
         <form action={setBookingStatus}>
           <input type="hidden" name="bookingId" value={b.id} />
@@ -47,7 +158,9 @@ export function BookingActions({ booking: b, canDelete }: Props) {
             <input type="hidden" name="bookingId" value={b.id} />
             <input type="hidden" name="to" value="cancelled" />
             <label className="block space-y-1">
-              <span className="text-bark">Reason (optional, shown to the client)</span>
+              <span className="text-bark">
+                Reason (optional, shown to the client)
+              </span>
               <input
                 name="reason"
                 maxLength={500}
@@ -59,7 +172,9 @@ export function BookingActions({ booking: b, canDelete }: Props) {
               Email the client
             </label>
             {b.amount_paid_cents > 0 && (
-              <p className="text-bark">This doesn&apos;t refund them. Refund in Square if owed.</p>
+              <p className="text-bark">
+                This doesn&apos;t refund them. Refund in Square if owed.
+              </p>
             )}
             <button type="submit" className={danger}>
               Cancel booking
@@ -75,7 +190,9 @@ export function BookingActions({ booking: b, canDelete }: Props) {
             className="mt-2 w-56 space-y-2 rounded-md border border-edge bg-white p-3 text-xs"
           >
             <input type="hidden" name="bookingId" value={b.id} />
-            <p className="text-bark">Removes it for good, with its calendar events. No email is sent.</p>
+            <p className="text-bark">
+              Removes it for good, with its calendar events. No email is sent.
+            </p>
             <button type="submit" className={danger}>
               Delete booking
             </button>

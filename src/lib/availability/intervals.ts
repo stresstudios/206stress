@@ -25,11 +25,9 @@ export function mergeIntervals(intervals: Interval[]): Interval[] {
 }
 
 /**
- * Collapses each person's busy blocks into one studio-wide busy list.
- *
- * A slot is bookable only when EVERY required person is free, which is the
- * same as saying it must avoid the UNION of everyone's busy time. `padMs`
- * widens each block on both sides to leave changeover time.
+ * Collapses busy blocks into one merged list. Given several people, a slot
+ * that avoids the result is one where they are ALL free. `padMs` widens each
+ * block on both sides to leave changeover time.
  */
 export function consolidateBusy(perPerson: Interval[][], padMs = 0): Interval[] {
   return mergeIntervals(
@@ -66,4 +64,30 @@ export function generateSlots(opts: SlotOptions): Interval[] {
     }
   }
   return slots;
+}
+
+/** A candidate slot and the people who are free for all of it. */
+export interface StaffedSlot extends Interval {
+  staffIds: string[];
+}
+
+/**
+ * Slots where at least one person is free, each listing everyone who is.
+ * Each person's busy list is padded separately, so changeover time applies
+ * to their own sessions only.
+ */
+export function slotsWithAnyoneFree(
+  people: { id: string; busy: Interval[] }[],
+  opts: Omit<SlotOptions, "busy">,
+  padMs = 0,
+): StaffedSlot[] {
+  const byStart = new Map<number, StaffedSlot>();
+  for (const person of people) {
+    for (const s of generateSlots({ ...opts, busy: consolidateBusy([person.busy], padMs) })) {
+      const slot = byStart.get(s.start) ?? { ...s, staffIds: [] };
+      slot.staffIds.push(person.id);
+      byStart.set(s.start, slot);
+    }
+  }
+  return [...byStart.values()].sort((a, b) => a.start - b.start);
 }

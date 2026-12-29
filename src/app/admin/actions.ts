@@ -13,9 +13,16 @@ import {
   type StaffChange,
 } from "@/lib/bookings";
 import { emailConfigured } from "@/lib/email/send";
+import { conflictCalendarsFor } from "@/lib/availability/calendars";
+import { CalendarUnavailableError, fetchBusy } from "@/lib/google/calendar";
 import { normalizePhone } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/server";
-import { canPayBalance, MANUAL_METHOD_LABEL, type Booking } from "@/lib/types";
+import {
+  canPayBalance,
+  MANUAL_METHOD_LABEL,
+  type Booking,
+  type CalendarConnection,
+} from "@/lib/types";
 
 const Input = z.object({
   userId: z.uuid(),
@@ -49,9 +56,13 @@ export async function setServiceMaxHours(formData: FormData): Promise<void> {
     .single();
   if (readErr) throw new Error(readErr.message);
   // Raising the limit below the minimum would make the service unbookable.
-  const value = maxHours === "" ? null : Math.max(maxHours, service.min_hours as number);
+  const value =
+    maxHours === "" ? null : Math.max(maxHours, service.min_hours as number);
 
-  const { error } = await admin.from("services").update({ max_hours: value }).eq("id", serviceId);
+  const { error } = await admin
+    .from("services")
+    .update({ max_hours: value })
+    .eq("id", serviceId);
   if (error) throw new Error(error.message);
   revalidatePath("/admin");
 }
@@ -62,9 +73,9 @@ const StaffInput = z.object({
 });
 
 /**
- * Sets who must ALL be free (and get the calendar invite) for a
- * calendar-booked service. Replaces the whole list; only current team
- * members can be on it. Bookings already made keep the people they had.
+ * Sets who can run a calendar-booked service. Each booking goes to one of
+ * them who is free. Replaces the whole list; only current team members can
+ * be on it. Bookings already made keep the person they had.
  */
 export async function setServiceStaff(formData: FormData): Promise<void> {
   const actor = await getSessionUser();
@@ -79,15 +90,23 @@ export async function setServiceStaff(formData: FormData): Promise<void> {
   const [serviceRes, teamRes] = await Promise.all([
     admin.from("services").select("scheduling").eq("id", serviceId).single(),
     staffIds.length
-      ? admin.from("profiles").select("id").in("id", staffIds).in("role", ["employee", "admin"])
+      ? admin
+          .from("profiles")
+          .select("id")
+          .in("id", staffIds)
+          .in("role", ["employee", "admin"])
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (serviceRes.error) throw new Error(serviceRes.error.message);
   if (teamRes.error) throw new Error(teamRes.error.message);
-  if (serviceRes.data.scheduling !== "slot") throw new Error("Not a calendar-booked service");
+  if (serviceRes.data.scheduling !== "slot")
+    throw new Error("Not a calendar-booked service");
   const keep = (teamRes.data ?? []).map((r) => r.id as string);
 
-  const remove = admin.from("service_staff").delete().eq("service_id", serviceId);
+  const remove = admin
+    .from("service_staff")
+    .delete()
+    .eq("service_id", serviceId);
   const { error: delErr } = keep.length
     ? await remove.not("staff_id", "in", `(${keep.join(",")})`)
     : await remove;
@@ -121,16 +140,24 @@ export async function setUserRole(formData: FormData): Promise<void> {
   }
 
   const admin = createAdminClient();
-  const { error } = await admin.from("profiles").update({ role }).eq("id", userId);
+  const { error } = await admin
+    .from("profiles")
+    .update({ role })
+    .eq("id", userId);
   if (error) throw new Error(error.message);
   if (role === "customer") {
     // Someone who left the team must stop being required for sessions, or
     // those services would wait on a calendar that is never checked again.
-    const { error: staffErr } = await admin.from("service_staff").delete().eq("staff_id", userId);
+    const { error: staffErr } = await admin
+      .from("service_staff")
+      .delete()
+      .eq("staff_id", userId);
     if (staffErr) throw new Error(staffErr.message);
   }
   revalidatePath("/admin");
-  redirect(`/admin?notice=${role === "customer" ? "removed" : "role_saved"}#team`);
+  redirect(
+    `/admin?notice=${role === "customer" ? "removed" : "role_saved"}#team`,
+  );
 }
 
 const TeamInput = z.object({
@@ -146,7 +173,10 @@ const TeamInput = z.object({
 export async function addTeamMember(formData: FormData): Promise<void> {
   const actor = await getSessionUser();
   if (actor?.role !== "admin") throw new Error("Forbidden");
-  const parsed = TeamInput.safeParse({ who: formData.get("who"), role: formData.get("role") });
+  const parsed = TeamInput.safeParse({
+    who: formData.get("who"),
+    role: formData.get("role"),
+  });
   if (!parsed.success) redirect("/admin?notice=team_not_found#team");
   const { who, role } = parsed.data;
 
@@ -161,7 +191,10 @@ export async function addTeamMember(formData: FormData): Promise<void> {
   if (error) throw new Error(error.message);
   if (matches?.length !== 1) redirect("/admin?notice=team_not_found#team");
 
-  const { error: updErr } = await admin.from("profiles").update({ role }).eq("id", matches[0].id);
+  const { error: updErr } = await admin
+    .from("profiles")
+    .update({ role })
+    .eq("id", matches[0].id);
   if (updErr) throw new Error(updErr.message);
   revalidatePath("/admin");
   redirect("/admin?notice=team_added#team");
@@ -211,8 +244,8 @@ async function requireStaffAction(): Promise<SessionUser> {
 
 function done(bookingId: string, notice: string, change: StaffChange): never {
   after(() =>
-    runStaffChangeSideEffects(createAdminClient(), bookingId, change).catch((err) =>
-      console.error("[admin] side effects failed", err),
+    runStaffChangeSideEffects(createAdminClient(), bookingId, change).catch(
+      (err) => console.error("[admin] side effects failed", err),
     ),
   );
   revalidatePath("/admin");
@@ -288,7 +321,9 @@ export async function setQuotedPrice(formData: FormData): Promise<void> {
 export async function undoManualPayment(formData: FormData): Promise<void> {
   const actor = await getSessionUser();
   if (actor?.role !== "admin") throw new Error("Forbidden");
-  const { paymentId } = VoidInput.parse({ paymentId: formData.get("paymentId") });
+  const { paymentId } = VoidInput.parse({
+    paymentId: formData.get("paymentId"),
+  });
 
   const admin = createAdminClient();
   const { data: payment } = await admin
@@ -319,7 +354,11 @@ export async function requestBalance(formData: FormData): Promise<void> {
   if (!bookingId.success) fail("error");
 
   const admin = createAdminClient();
-  const { data } = await admin.from("bookings").select("*").eq("id", bookingId.data).maybeSingle();
+  const { data } = await admin
+    .from("bookings")
+    .select("*")
+    .eq("id", bookingId.data)
+    .maybeSingle();
   if (!data || !canPayBalance(data as Booking)) fail("nothing_due");
   if (!emailConfigured()) fail("email_off");
 
@@ -348,7 +387,10 @@ const StatusInput = z.object({
 });
 
 /** Which status a booking may move to from which. "confirmed" undoes "completed". */
-const ALLOWED_FROM: Record<z.infer<typeof StatusInput>["to"], Booking["status"][]> = {
+const ALLOWED_FROM: Record<
+  z.infer<typeof StatusInput>["to"],
+  Booking["status"][]
+> = {
   completed: ["confirmed"],
   cancelled: ["confirmed", "pending_payment"],
   confirmed: ["completed"],
@@ -374,7 +416,10 @@ export async function setBookingStatus(formData: FormData): Promise<void> {
   // Only from an allowed status, so two staff clicking at once can't clash.
   const { data, error } = await admin
     .from("bookings")
-    .update({ status: to, ...(to === "cancelled" ? { hold_expires_at: null } : {}) })
+    .update({
+      status: to,
+      ...(to === "cancelled" ? { hold_expires_at: null } : {}),
+    })
     .eq("id", bookingId)
     .in("status", ALLOWED_FROM[to])
     .select("id");
@@ -390,7 +435,9 @@ export async function setBookingStatus(formData: FormData): Promise<void> {
         by: nameOf(actor),
         reason: reason || null,
         emailClient,
-      }).catch((err) => console.error("[admin] cancellation side effects failed", err)),
+      }).catch((err) =>
+        console.error("[admin] cancellation side effects failed", err),
+      ),
     );
   }
   revalidatePath("/admin");
@@ -401,9 +448,8 @@ export async function setBookingStatus(formData: FormData): Promise<void> {
 }
 
 /**
- * Deletes a booking outright. Admins only, and only when no money was taken
- * (or it's a team-only test booking): paid bookings are cancelled instead,
- * so payment records are kept.
+ * Deletes a booking outright. Admins only, and only when no money was taken:
+ * paid bookings are cancelled instead, so payment records are kept.
  */
 export async function deleteBooking(formData: FormData): Promise<void> {
   const actor = await getSessionUser();
@@ -421,7 +467,10 @@ export async function deleteBooking(formData: FormData): Promise<void> {
   if (booking.amount_paid_cents > 0) redirect("/admin?notice=delete_paid");
 
   await removeFromCalendars(admin, booking as Booking);
-  const { error } = await admin.from("bookings").delete().eq("id", bookingId.data);
+  const { error } = await admin
+    .from("bookings")
+    .delete()
+    .eq("id", bookingId.data);
   if (error) {
     console.error("[admin] delete failed", error);
     redirect("/admin?notice=error");
@@ -429,4 +478,322 @@ export async function deleteBooking(formData: FormData): Promise<void> {
   revalidatePath("/admin");
   revalidatePath("/dashboard");
   redirect("/admin?notice=booking_deleted");
+}
+
+// ---------------------------------------------------------------------------
+// Sharing out the work
+// ---------------------------------------------------------------------------
+
+const BookingIdInput = z.object({ bookingId: z.uuid() });
+
+function back(notice: string, anchor = "work"): never {
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  redirect(`/admin?notice=${notice}#${anchor}`);
+}
+
+function sideEffects(bookingId: string, change: StaffChange) {
+  after(() =>
+    runStaffChangeSideEffects(createAdminClient(), bookingId, change).catch(
+      (err) => console.error("[admin] side effects failed", err),
+    ),
+  );
+}
+
+function bookingIdFrom(formData: FormData): string {
+  const parsed = BookingIdInput.safeParse({
+    bookingId: formData.get("bookingId"),
+  });
+  if (!parsed.success) back("error");
+  return parsed.data.bookingId;
+}
+
+/**
+ * Offers a session to the rest of the team, or takes the offer back. The
+ * person running it can do this for their own session; admins for any.
+ * They stay on it until someone takes it.
+ */
+export async function offerSession(formData: FormData): Promise<void> {
+  const actor = await requireStaffAction();
+  const bookingId = bookingIdFrom(formData);
+  const withdraw = formData.get("withdraw") === "1";
+  const admin = createAdminClient();
+
+  const { data: booking } = await admin
+    .from("bookings")
+    .select("status, starts_at")
+    .eq("id", bookingId)
+    .maybeSingle();
+  const upcoming =
+    booking?.status === "confirmed" &&
+    booking.starts_at &&
+    Date.parse(booking.starts_at) > Date.now();
+  if (!upcoming) back("status_stale");
+
+  const base = admin
+    .from("booking_staff")
+    .update(
+      withdraw
+        ? { offered_at: null, offered_by: null }
+        : { offered_at: new Date().toISOString(), offered_by: actor.id },
+    )
+    .eq("booking_id", bookingId)
+    .eq("active", true);
+  const scoped = actor.role === "admin" ? base : base.eq("staff_id", actor.id);
+  const q = withdraw
+    ? scoped.not("offered_at", "is", null)
+    : scoped.is("offered_at", null);
+  const { data, error } = await q.select("booking_id");
+  if (error) {
+    console.error("[admin] offer failed", error);
+    back("error");
+  }
+  if (!data?.length) back("status_stale");
+  if (!withdraw) sideEffects(bookingId, { kind: "offered", by: nameOf(actor) });
+  back(withdraw ? "offer_withdrawn" : "offered");
+}
+
+/**
+ * Takes an offered session. The taker's Google Calendars are checked first,
+ * and the database refuses it if they already have a session then.
+ */
+export async function takeSession(formData: FormData): Promise<void> {
+  const actor = await requireStaffAction();
+  const bookingId = bookingIdFrom(formData);
+  const admin = createAdminClient();
+
+  const { data: booking } = await admin
+    .from("bookings")
+    .select("starts_at, ends_at, service_id")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (!booking?.starts_at || !booking.ends_at) back("status_stale");
+
+  const { data: conns } = await admin
+    .from("calendar_connections")
+    .select("*")
+    .eq("user_id", actor.id)
+    .eq("check_conflicts", true);
+  const calendars = conflictCalendarsFor(
+    [actor.id],
+    (conns ?? []) as CalendarConnection[],
+  );
+  if (!calendars) back("take_no_calendar");
+  const { data: svc } = await admin
+    .from("services")
+    .select("buffer_minutes")
+    .eq("id", booking.service_id)
+    .maybeSingle();
+  const pad = ((svc?.buffer_minutes as number | undefined) ?? 0) * 60_000;
+  const start = Date.parse(booking.starts_at);
+  const end = Date.parse(booking.ends_at);
+  try {
+    const busy = (
+      await Promise.all(
+        calendars.map((c) =>
+          fetchBusy(admin, c, new Date(start - pad), new Date(end + pad)),
+        ),
+      )
+    ).flat();
+    if (busy.some((b) => b.start < end + pad && b.end > start - pad))
+      back("take_busy");
+  } catch (err) {
+    if (err instanceof CalendarUnavailableError) back("take_calendar_down");
+    throw err;
+  }
+
+  const { data: fromId, error } = await admin.rpc("take_offered_session", {
+    p_booking: bookingId,
+    p_staff: actor.id,
+  });
+  if (error) {
+    if (error.code === "23P01") back("take_busy");
+    if (["not_offered", "already_on_session"].includes(error.message))
+      back(error.message);
+    console.error("[admin] take failed", error);
+    back("error");
+  }
+  const { data: from } = await admin
+    .from("profiles")
+    .select("full_name, email")
+    .eq("id", fromId as string)
+    .maybeSingle();
+  sideEffects(bookingId, {
+    kind: "taken",
+    fromStaffId: fromId as string,
+    fromName: from?.full_name || from?.email || "a team member",
+    by: nameOf(actor),
+  });
+  back("taken");
+}
+
+/** Claims a paid request. First come, first served. */
+export async function claimRequest(formData: FormData): Promise<void> {
+  const actor = await requireStaffAction();
+  const bookingId = bookingIdFrom(formData);
+  const { error } = await createAdminClient().rpc("claim_request", {
+    p_booking: bookingId,
+    p_staff: actor.id,
+  });
+  if (error) {
+    if (error.message === "already_claimed") back("already_claimed");
+    console.error("[admin] claim failed", error);
+    back("error");
+  }
+  sideEffects(bookingId, { kind: "claimed", by: nameOf(actor) });
+  back("claimed");
+}
+
+/** Lets a claimed request go, so someone else can claim it. Claimer or admin. */
+export async function releaseRequest(formData: FormData): Promise<void> {
+  const actor = await requireStaffAction();
+  const bookingId = bookingIdFrom(formData);
+  let q = createAdminClient()
+    .from("bookings")
+    .update({ claimed_by: null, claimed_at: null })
+    .eq("id", bookingId)
+    .not("claimed_by", "is", null);
+  if (actor.role !== "admin") q = q.eq("claimed_by", actor.id);
+  const { data, error } = await q.select("id");
+  if (error) {
+    console.error("[admin] release failed", error);
+    back("error");
+  }
+  if (!data?.length) back("status_stale");
+  sideEffects(bookingId, { kind: "released", by: nameOf(actor) });
+  back("released");
+}
+
+// ---------------------------------------------------------------------------
+// Prices (admins only)
+// ---------------------------------------------------------------------------
+
+/** Dollars and cents as typed, zero allowed, as cents. */
+const Money = z
+  .string()
+  .trim()
+  .regex(/^\d{1,6}(\.\d{1,2})?$/)
+  .transform((v) => Math.round(Number(v) * 100));
+
+const PriceInput = z.object({ bookingId: z.uuid(), price: Money });
+
+/** Changes a booking's final price. Never below what's already been paid. */
+export async function setBookingPrice(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const parsed = PriceInput.safeParse({
+    bookingId: formData.get("bookingId"),
+    price: String(formData.get("price") ?? "").trim(),
+  });
+  if (!parsed.success) back("invalid_price");
+  const { bookingId, price: cents } = parsed.data;
+
+  const admin = createAdminClient();
+  const { data: before } = await admin
+    .from("bookings")
+    .select("total_cents")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (!before) back("status_stale");
+  const { error } = await admin.rpc("set_booking_price", {
+    p_booking: bookingId,
+    p_total_cents: cents,
+  });
+  if (error) {
+    if (error.message === "invalid_amount") back("price_below_paid");
+    if (error.message === "not_priceable") back("status_stale");
+    console.error("[admin] price change failed", error);
+    back("error");
+  }
+  if (cents !== before.total_cents) {
+    sideEffects(bookingId, {
+      kind: "price",
+      previousCents: before.total_cents as number,
+      by: nameOf(actor),
+    });
+  }
+  back("price_saved", "balances");
+}
+
+const ServicePriceInput = z.object({
+  serviceId: z.uuid(),
+  price: z.union([z.literal(""), Money]),
+  deposit: z.union([z.literal(""), Money]),
+  depositPercent: z.union([
+    z.literal(""),
+    z.coerce.number().int().min(1).max(100),
+  ]),
+});
+
+/**
+ * Changes what a service costs from now on. Bookings already made keep the
+ * price they were booked at.
+ */
+export async function setServicePrices(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const parsed = ServicePriceInput.safeParse({
+    serviceId: formData.get("serviceId"),
+    price: String(formData.get("price") ?? ""),
+    deposit: String(formData.get("deposit") ?? ""),
+    depositPercent: String(formData.get("depositPercent") ?? "").trim(),
+  });
+  if (!parsed.success) back("invalid_price", "prices");
+  const { serviceId, price, deposit, depositPercent } = parsed.data;
+
+  const admin = createAdminClient();
+  const { data: svc } = await admin
+    .from("services")
+    .select("pricing")
+    .eq("id", serviceId)
+    .maybeSingle();
+  if (!svc) back("error", "prices");
+  const update: Record<string, number | null> = {};
+  if (svc.pricing !== "quote") {
+    if (price === "" || price <= 0) back("invalid_price", "prices");
+    if (deposit !== "" && deposit > price) back("deposit_too_high", "prices");
+    update.price_cents = price;
+    // A fixed deposit takes priority; blank uses the percentage instead.
+    update.fixed_deposit_cents = deposit === "" ? null : deposit;
+    if (depositPercent !== "") update.deposit_percent = depositPercent;
+  } else {
+    // Quote work is booked with its deposit; the rest is quoted later.
+    if (deposit === "" || deposit <= 0) back("invalid_price", "prices");
+    update.fixed_deposit_cents = deposit;
+  }
+  const { error } = await admin
+    .from("services")
+    .update(update)
+    .eq("id", serviceId);
+  if (error) {
+    console.error("[admin] service price change failed", error);
+    back("error", "prices");
+  }
+  revalidatePath("/");
+  revalidatePath("/book");
+  back("prices_saved", "prices");
+}
+
+const AddonPriceInput = z.object({ addonId: z.uuid(), price: Money });
+
+/** Changes an add-on's price for future bookings. */
+export async function setAddonPrice(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const parsed = AddonPriceInput.safeParse({
+    addonId: formData.get("addonId"),
+    price: String(formData.get("price") ?? ""),
+  });
+  if (!parsed.success) back("invalid_price", "prices");
+  const { error } = await createAdminClient()
+    .from("service_addons")
+    .update({ price_cents: parsed.data.price })
+    .eq("id", parsed.data.addonId);
+  if (error) {
+    console.error("[admin] add-on price change failed", error);
+    back("error", "prices");
+  }
+  revalidatePath("/");
+  revalidatePath("/book");
+  back("prices_saved", "prices");
 }

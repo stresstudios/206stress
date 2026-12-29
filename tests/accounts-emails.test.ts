@@ -111,6 +111,8 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   quoted_at: "2026-12-03T00:00:00Z",
   balance_requested_at: null,
   lark_record_id: null,
+  claimed_by: null,
+  claimed_at: null,
   created_at: "2026-12-01T00:00:00Z",
   ...over,
 });
@@ -143,6 +145,8 @@ describe("Discord embed", () => {
     customerEmail: "ava@example.com",
     customerPhone: "+15551234567",
     staffNames: [],
+    staffIds: [],
+    offered: false,
     addonNames: ["Rush mix and master"],
   };
 
@@ -214,6 +218,8 @@ describe("Square receipt line", () => {
     customerEmail: null,
     customerPhone: null,
     staffNames: [],
+    staffIds: [],
+    offered: false,
     addonNames,
   });
 

@@ -58,6 +58,48 @@ async function CalendarSummary({ user }: { user: SessionUser }) {
   );
 }
 
+/** How much offered or unclaimed work is waiting, with a link to pick it up. */
+async function UpForGrabs() {
+  const admin = createAdminClient();
+  const [{ data: offered }, { count: requests }] = await Promise.all([
+    admin
+      .from("booking_staff")
+      .select("booking_id, bookings!inner(status, starts_at)")
+      .not("offered_at", "is", null)
+      .eq("active", true)
+      .eq("bookings.status", "confirmed")
+      .gt("bookings.starts_at", new Date().toISOString()),
+    admin
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "confirmed")
+      .is("starts_at", null)
+      .is("claimed_by", null),
+  ]);
+  const sessions = offered?.length ?? 0;
+  const open = requests ?? 0;
+  if (!sessions && !open) return null;
+  const parts = [
+    sessions && `${sessions} session${sessions === 1 ? "" : "s"} offered up`,
+    open && `${open} paid request${open === 1 ? "" : "s"} to claim`,
+  ].filter(Boolean);
+
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-leaf p-4 text-sm">
+      <div>
+        <h2 className="font-medium text-ink">Up for grabs</h2>
+        <p className="text-bark">{parts.join(" and ")}. First to take one gets it.</p>
+      </div>
+      <Link
+        href="/admin#work"
+        className="rounded-md bg-forest px-3 py-1.5 font-medium text-white hover:bg-forest-deep"
+      >
+        See what&apos;s open
+      </Link>
+    </section>
+  );
+}
+
 async function StaffSessions({ user }: { user: SessionUser }) {
   const admin = createAdminClient();
   const { data: mine } = await admin
@@ -76,7 +118,15 @@ async function StaffSessions({ user }: { user: SessionUser }) {
         .order("starts_at")
         .limit(50)
     : { data: [] };
+  const { data: claimed } = await admin
+    .from("bookings")
+    .select("*")
+    .eq("claimed_by", user.id)
+    .eq("status", "confirmed")
+    .order("claimed_at")
+    .limit(50);
   const sessions = await loadBookingDetails(admin, (data ?? []) as Booking[]);
+  const requests = await loadBookingDetails(admin, (claimed ?? []) as Booking[]);
 
   return (
     <section className="space-y-3">
@@ -96,10 +146,35 @@ async function StaffSessions({ user }: { user: SessionUser }) {
                   ` · balance due ${formatMoney(balanceDueCents(s.booking), s.booking.currency)}`}
               </p>
               {s.booking.notes && <p className="mt-1 text-bark">{s.booking.notes}</p>}
+              {s.offered && <p className="mt-1 text-leaf">Offered to the team</p>}
             </li>
           ))}
         </ul>
       )}
+      {requests.length > 0 && (
+        <>
+          <h2 className="pt-2 font-medium text-ink">Requests you claimed</h2>
+          <ul className="divide-y divide-edge rounded-lg border border-edge">
+            {requests.map((r) => (
+              <li key={r.booking.id} className="p-4 text-sm">
+                <p className="text-ink">
+                  {serviceLabel(r)} for {r.customerName}
+                </p>
+                {r.booking.notes && (
+                  <p className="mt-1 whitespace-pre-wrap text-bark">{r.booking.notes}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="text-sm text-bark">
+        Can&apos;t make one? Offer it to the team from{" "}
+        <Link href="/admin" className="underline hover:text-leaf">
+          the team portal
+        </Link>
+        .
+      </p>
     </section>
   );
 }
@@ -165,6 +240,7 @@ async function Dashboard() {
   return (
     <div className="space-y-8">
       <CalendarSummary user={user} />
+      {isStaff(user) && <UpForGrabs />}
       {isStaff(user) && <StaffSessions user={user} />}
       <CustomerBookings />
       <p className="text-sm text-bark">

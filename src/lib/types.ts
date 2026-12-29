@@ -45,7 +45,6 @@ export interface Service {
   details: string[];
   buffer_minutes: number;
   is_active: boolean;
-  /** Hidden from customers; only the team can see and book it. */
   sort_order: number;
 }
 
@@ -85,6 +84,9 @@ export interface Booking {
   /** When staff last emailed the client a payment request. */
   balance_requested_at: string | null;
   lark_record_id: string | null;
+  /** Requests only: the team member who claimed the work. */
+  claimed_by: string | null;
+  claimed_at: string | null;
   created_at: string;
 }
 

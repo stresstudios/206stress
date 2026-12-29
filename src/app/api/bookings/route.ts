@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
-import { isSlotAvailable } from "@/lib/availability";
+import { freeStaffAt } from "@/lib/availability";
 import { HOLD_MINUTES } from "@/lib/bookings";
 import { CalendarUnavailableError } from "@/lib/google/calendar";
 import { HOURS_SANITY_CAP } from "@/lib/pricing";
@@ -52,12 +52,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "service_not_found" }, { status: 404 });
   }
 
+  // Team members free for the whole session; the database picks one of them.
+  let freeStaff: string[] = [];
   if (service.scheduling === "slot") {
     if (!startsAt) return NextResponse.json({ error: "start_time_required" }, { status: 400 });
     // Re-check against live calendars: the slot list the browser saw may be
     // minutes old. This also rejects an out-of-range number of hours.
     try {
-      if (!(await isSlotAvailable(admin, serviceId, new Date(startsAt), hours))) {
+      freeStaff = await freeStaffAt(admin, serviceId, new Date(startsAt), hours);
+      if (!freeStaff.length) {
         return NextResponse.json({ error: "slot_unavailable" }, { status: 409 });
       }
     } catch (err) {
@@ -70,9 +73,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "details_required" }, { status: 400 });
   }
 
-  // Prices are computed in the database from the service row. For slots the
-  // insert is guarded by an exclusion constraint, so two customers racing for
-  // the same time cannot both win.
+  // Prices are computed in the database from the service row. For slots it
+  // assigns one of the free team members, guarded by an exclusion constraint,
+  // so two customers racing for the same person and time cannot both win.
   const { data, error } = await admin.rpc("create_booking_hold", {
     p_customer: user.id,
     p_service: serviceId,
@@ -82,6 +85,7 @@ export async function POST(request: NextRequest) {
     p_notes: notes || null,
     p_hold_minutes: HOLD_MINUTES,
     p_addons: addonIds ?? [],
+    p_staff: freeStaff,
   });
   if (error) {
     if (error.code === "23P01") {

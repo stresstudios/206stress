@@ -15,6 +15,7 @@ import {
   type Payment,
   type Profile,
   type Service,
+  type ServiceAddon,
 } from "@/lib/types";
 import {
   CalendarConnections,
@@ -29,7 +30,9 @@ import {
   markBalancePaid,
   requestBalance,
   setQuotedPrice,
+  setAddonPrice,
   setServiceMaxHours,
+  setServicePrices,
   setServiceStaff,
   setUserRole,
   undoManualPayment,
@@ -46,17 +49,47 @@ const NOTICES: Record<string, string> = {
     "Final price set. The client has been emailed their quote and the balance left after their deposit.",
   undone: "Payment removed and the balance restored.",
   already_undone: "That payment had already been removed.",
-  invalid_amount: "Check the amount: it must be more than $0 and no more than what is owed.",
-  nothing_due: "Nothing is owed on that booking any more. It may have just been paid.",
+  invalid_amount:
+    "Check the amount: it must be more than $0 and no more than what is owed.",
+  nothing_due:
+    "Nothing is owed on that booking any more. It may have just been paid.",
   quote_pending: "Set the final price before marking the balance paid.",
-  not_payable: "That booking isn't confirmed, so there is no balance to collect.",
+  not_payable:
+    "That booking isn't confirmed, so there is no balance to collect.",
   not_quotable: "That booking already has a final price.",
   requested: "Payment request emailed to the client.",
-  email_off: "Customer emails aren't switched on yet (RESEND_API_KEY and EMAIL_FROM).",
+  email_off:
+    "Customer emails aren't switched on yet (RESEND_API_KEY and EMAIL_FROM).",
   email_failed:
     "The email didn't go out. Check the client has an email address on their account, then try again.",
   role_saved: "Role saved.",
-  staff_saved: "Saved. Customers now see times when everyone ticked is free.",
+  staff_saved:
+    "Saved. Customers now see times when any one of the people ticked is free, and each booking goes to one of them.",
+  offered:
+    "Offered to the team. You stay on it until someone takes it. The team was alerted.",
+  offer_withdrawn:
+    "Offer withdrawn. The session stays with its current team member.",
+  taken:
+    "It's yours. The session was moved to your calendar and the team was alerted.",
+  take_busy:
+    "You can't take that one: you already have something on your calendar then.",
+  take_no_calendar:
+    "Connect a Google Calendar set to block bookings before taking sessions, so clashes can be checked.",
+  take_calendar_down:
+    "Google Calendar couldn't be reached to check you're free. Try again shortly.",
+  not_offered:
+    "That session isn't up for grabs any more. Someone may have just taken it.",
+  already_on_session: "You're already on that session.",
+  claimed: "Claimed. The request is yours and the team was alerted.",
+  already_claimed: "Someone else claimed that request first.",
+  released: "Released. The request is open for the team to claim again.",
+  price_saved: "Price saved. The client's balance has been updated.",
+  price_below_paid:
+    "The price can't be less than what the client has already paid. Refund the difference in Square instead.",
+  deposit_too_high: "The deposit can't be more than the price.",
+  invalid_price: "Check the price: use dollars and cents, like 120 or 99.50.",
+  prices_saved:
+    "Prices saved. New bookings use them; existing bookings keep their price.",
   removed: "Removed from the team. They keep their customer account.",
   team_added: "Added to the team.",
   team_not_found:
@@ -69,12 +102,78 @@ const NOTICES: Record<string, string> = {
   booking_deleted: "Booking deleted.",
   delete_paid:
     "Paid bookings can't be deleted, so payment records are kept. Cancel it instead.",
-  status_stale: "That booking changed in the meantime. Check its status and try again.",
+  status_stale:
+    "That booking changed in the meantime. Check its status and try again.",
 };
 
 const input = "rounded-md border border-edge bg-field px-2 py-1 text-ink";
 const smallButton =
   "cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf";
+
+const dollars = (cents: number | null) =>
+  cents === null ? "" : (cents / 100).toFixed(2);
+
+/** Price fields for one service, matching how it is priced. */
+function PriceForm({ service: s }: { service: Service }) {
+  const money = (
+    name: string,
+    label: string,
+    value: number | null,
+    required: boolean,
+  ) => (
+    <label className="flex items-center gap-1 text-bark">
+      <span>{label} $</span>
+      <input
+        name={name}
+        inputMode="decimal"
+        required={required}
+        pattern="\d+(\.\d{1,2})?"
+        defaultValue={dollars(value)}
+        placeholder={required ? undefined : "None"}
+        aria-label={`${label} for ${s.name}`}
+        className={`${input} w-24`}
+      />
+    </label>
+  );
+  return (
+    <form
+      action={setServicePrices}
+      className="flex flex-wrap items-center gap-3"
+    >
+      <input type="hidden" name="serviceId" value={s.id} />
+      <span className="min-w-40 text-ink">{s.name}</span>
+      {s.pricing === "quote" ? (
+        money("deposit", "Deposit", s.fixed_deposit_cents, true)
+      ) : (
+        <>
+          {money(
+            "price",
+            s.pricing === "hourly" ? "Per hour" : "Price",
+            s.price_cents,
+            true,
+          )}
+          {money("deposit", "Fixed deposit", s.fixed_deposit_cents, false)}
+          <label className="flex items-center gap-1 text-bark">
+            <span>or deposit</span>
+            <input
+              type="number"
+              name="depositPercent"
+              min={1}
+              max={100}
+              defaultValue={s.deposit_percent}
+              aria-label={`Deposit percent for ${s.name}`}
+              className={`${input} w-16`}
+            />
+            <span>%</span>
+          </label>
+        </>
+      )}
+      <button type="submit" className={smallButton}>
+        Save
+      </button>
+    </form>
+  );
+}
 
 async function Admin({
   searchParams,
@@ -102,6 +201,8 @@ async function Admin({
     assignedRes,
     pastRes,
     cancelledRes,
+    allServicesRes,
+    addonsRes,
   ] = await Promise.all([
     // The team only. Customers appear on this page only through their bookings.
     admin
@@ -113,7 +214,9 @@ async function Admin({
       .limit(200),
     admin
       .from("calendar_connections")
-      .select("id, user_id, google_email, check_conflicts, add_sessions, is_active, last_error")
+      .select(
+        "id, user_id, google_email, check_conflicts, add_sessions, is_active, last_error",
+      )
       .order("created_at"),
     admin
       .from("bookings")
@@ -131,7 +234,11 @@ async function Admin({
       .is("starts_at", null)
       .order("confirmed_at", { ascending: false })
       .limit(100),
-    admin.from("services").select("*").eq("scheduling", "slot").order("sort_order"),
+    admin
+      .from("services")
+      .select("*")
+      .eq("scheduling", "slot")
+      .order("sort_order"),
     // Anything still owed (or overpaid), plus quotes waiting for a price.
     admin
       .from("bookings")
@@ -164,6 +271,12 @@ async function Admin({
       .gte("ends_at", new Date().toISOString())
       .order("starts_at")
       .limit(50),
+    admin
+      .from("services")
+      .select("*")
+      .eq("is_active", true)
+      .order("sort_order"),
+    admin.from("service_addons").select("*").order("sort_order"),
   ]);
   const slotServices = (servicesRes.data ?? []) as Service[];
   const hourlyServices = slotServices.filter((s) => s.pricing === "hourly");
@@ -181,17 +294,43 @@ async function Admin({
   }
   // "Linked" here means bookable: at least one working calendar that blocks bookings.
   const linked = new Map(
-    profiles.map((p) => [p.id, calendarReady(p.id, connsByUser.get(p.id) ?? [])]),
+    profiles.map((p) => [
+      p.id,
+      calendarReady(p.id, connsByUser.get(p.id) ?? []),
+    ]),
   );
-  const bookings = await loadBookingDetails(admin, (bookingsRes.data ?? []) as Booking[]);
-  const requests = await loadBookingDetails(admin, (requestsRes.data ?? []) as Booking[]);
+  const bookings = await loadBookingDetails(
+    admin,
+    (bookingsRes.data ?? []) as Booking[],
+  );
+  const requests = await loadBookingDetails(
+    admin,
+    (requestsRes.data ?? []) as Booking[],
+  );
   const past = await loadBookingDetails(admin, [
     ...((cancelledRes.data ?? []) as Booking[]),
     ...((pastRes.data ?? []) as Booking[]),
   ]);
   // Paid bookings are cancelled, not deleted, so payment records are kept.
   const canDelete = (b: Booking) => isAdmin && b.amount_paid_cents === 0;
-  const balances = await loadBookingDetails(admin, (balancesRes.data ?? []) as Booking[]);
+  const actionsFor = (d: (typeof bookings)[number]) => (
+    <BookingActions
+      detail={d}
+      viewerId={user.id}
+      isAdmin={isAdmin}
+      canDelete={canDelete(d.booking)}
+    />
+  );
+  const upForGrabs = bookings.filter(
+    (d) => d.offered && d.booking.status === "confirmed",
+  );
+  const unclaimed = requests.filter((d) => !d.booking.claimed_by);
+  const allServices = (allServicesRes.data ?? []) as Service[];
+  const addons = (addonsRes.data ?? []) as ServiceAddon[];
+  const balances = await loadBookingDetails(
+    admin,
+    (balancesRes.data ?? []) as Booking[],
+  );
   const manual = (manualRes.data ?? []) as Payment[];
   const { data: manualBookings } = manual.length
     ? await admin
@@ -200,10 +339,9 @@ async function Admin({
         .in("id", [...new Set(manual.map((p) => p.booking_id))])
     : { data: [] };
   const manualDetails = new Map(
-    (await loadBookingDetails(admin, (manualBookings ?? []) as Booking[])).map((d) => [
-      d.booking.id,
-      d,
-    ]),
+    (await loadBookingDetails(admin, (manualBookings ?? []) as Booking[])).map(
+      (d) => [d.booking.id, d],
+    ),
   );
   const nameOf = (id: string | null) => {
     const p = profiles.find((x) => x.id === id);
@@ -221,17 +359,53 @@ async function Admin({
   return (
     <div className="space-y-10">
       {notice && (
-        <p role="status" className="rounded-md border border-edge px-4 py-3 text-sm text-ink/85">
+        <p
+          role="status"
+          className="rounded-md border border-edge px-4 py-3 text-sm text-ink/85"
+        >
           {notice}
         </p>
       )}
       <CalendarNotice status={params.calendar} />
 
+      <section id="work" className="space-y-3">
+        <h2 className="font-medium text-ink">Up for grabs</h2>
+        <p className="text-sm text-bark">
+          Sessions a team member has offered up, and paid requests nobody has
+          claimed yet. First to take one gets it.
+        </p>
+        {upForGrabs.length === 0 && unclaimed.length === 0 ? (
+          <p className="text-sm text-bark">Nothing to pick up.</p>
+        ) : (
+          <ul className="divide-y divide-edge rounded-lg border border-edge">
+            {[...upForGrabs, ...unclaimed].map((d) => (
+              <li
+                key={d.booking.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+              >
+                <div>
+                  <p className="text-ink">
+                    {serviceLabel(d)} for {d.customerName}
+                  </p>
+                  <p className="text-bark">
+                    {d.booking.starts_at
+                      ? `${formatWhen(d.booking, tz)} · offered by ${d.staffNames.join(", ")}`
+                      : "Paid request, not claimed yet"}
+                  </p>
+                </div>
+                {actionsFor(d)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section id="balances" className="space-y-3">
         <h2 className="font-medium text-ink">Balances due</h2>
         <p className="text-sm text-bark">
-          Clients can pay these online from My bookings. If they paid you another way, mark it here.
-          Leave the amount blank to mark the whole balance paid.
+          Clients can pay these online from My bookings. If they paid you
+          another way, mark it here. Leave the amount blank to mark the whole
+          balance paid.
         </p>
         {balances.length === 0 ? (
           <p className="text-sm text-bark">Nothing owed.</p>
@@ -248,7 +422,8 @@ async function Admin({
                         {serviceLabel(d)} for {d.customerName}
                       </p>
                       <p className="text-bark">
-                        {formatWhen(b, tz)} · paid {formatMoney(b.amount_paid_cents, b.currency)}
+                        {formatWhen(b, tz)} · paid{" "}
+                        {formatMoney(b.amount_paid_cents, b.currency)}
                         {b.quote_required
                           ? " deposit"
                           : b.quoted_at
@@ -283,9 +458,14 @@ async function Admin({
                       buttonClass={smallButton}
                     />
                   ) : b.balance_cents < 0 ? (
-                    <p className="text-bark">Refund the difference in the Square Dashboard.</p>
+                    <p className="text-bark">
+                      Refund the difference in the Square Dashboard.
+                    </p>
                   ) : (
-                    <form action={markBalancePaid} className="flex flex-wrap items-center gap-2">
+                    <form
+                      action={markBalancePaid}
+                      className="flex flex-wrap items-center gap-2"
+                    >
                       <input type="hidden" name="bookingId" value={b.id} />
                       <label className="flex items-center gap-2 text-bark">
                         <span>$</span>
@@ -304,11 +484,13 @@ async function Admin({
                         aria-label="How they paid"
                         className={input}
                       >
-                        {Object.entries(MANUAL_METHOD_LABEL).map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
+                        {Object.entries(MANUAL_METHOD_LABEL).map(
+                          ([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ),
+                        )}
                       </select>
                       <input
                         name="note"
@@ -325,7 +507,10 @@ async function Admin({
                   {!b.quote_required && b.balance_cents > 0 && (
                     <form action={requestBalance}>
                       <input type="hidden" name="bookingId" value={b.id} />
-                      <button type="submit" className="cursor-pointer text-leaf underline">
+                      <button
+                        type="submit"
+                        className="cursor-pointer text-leaf underline"
+                      >
                         {b.balance_requested_at
                           ? "Email the payment request again"
                           : `Email ${d.customerName.split(" ")[0]} a payment request`}
@@ -358,12 +543,16 @@ async function Admin({
                       <span className={voided ? "line-through" : undefined}>
                         {formatMoney(p.amount_cents, p.currency)}
                       </span>{" "}
-                      {p.method !== "square" && MANUAL_METHOD_LABEL[p.method].toLowerCase()} from{" "}
-                      {d?.customerName ?? "a client"}
-                      {d && <span className="text-bark"> · {serviceLabel(d)}</span>}
+                      {p.method !== "square" &&
+                        MANUAL_METHOD_LABEL[p.method].toLowerCase()}{" "}
+                      from {d?.customerName ?? "a client"}
+                      {d && (
+                        <span className="text-bark"> · {serviceLabel(d)}</span>
+                      )}
                     </p>
                     <p className="text-bark">
-                      {dateFmt.format(new Date(p.created_at))} by {nameOf(p.recorded_by)}
+                      {dateFmt.format(new Date(p.created_at))} by{" "}
+                      {nameOf(p.recorded_by)}
                       {p.note && ` · ${p.note}`}
                       {voided && " · removed"}
                     </p>
@@ -391,7 +580,15 @@ async function Admin({
             <table className="w-full text-left text-sm">
               <thead className="text-bark">
                 <tr>
-                  {["When", "Session", "Client", "Team", "Paid", "Status", ""].map((h) => (
+                  {[
+                    "When",
+                    "Session",
+                    "Client",
+                    "Team",
+                    "Paid",
+                    "Status",
+                    "",
+                  ].map((h) => (
                     <th key={h} className="px-4 py-2 font-normal">
                       {h}
                     </th>
@@ -406,17 +603,25 @@ async function Admin({
                     </td>
                     <td className="px-4 py-2">{serviceLabel(b)}</td>
                     <td className="px-4 py-2">{b.customerName}</td>
-                    <td className="px-4 py-2">{b.staffNames.join(", ")}</td>
+                    <td className="px-4 py-2">
+                      {b.staffNames.join(", ") || "Unassigned"}
+                      {b.offered && (
+                        <span className="text-leaf"> · up for grabs</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2 whitespace-nowrap">
-                      {formatMoney(b.booking.amount_paid_cents, b.booking.currency)} /{" "}
-                      {formatMoney(b.booking.total_cents, b.booking.currency)}
+                      {formatMoney(
+                        b.booking.amount_paid_cents,
+                        b.booking.currency,
+                      )}{" "}
+                      / {formatMoney(b.booking.total_cents, b.booking.currency)}
                     </td>
                     <td className="px-4 py-2">
-                      {b.booking.status === "confirmed" ? "Confirmed" : "Awaiting payment"}
+                      {b.booking.status === "confirmed"
+                        ? "Confirmed"
+                        : "Awaiting payment"}
                     </td>
-                    <td className="px-4 py-2">
-                      <BookingActions booking={b.booking} canDelete={canDelete(b.booking)} />
-                    </td>
+                    <td className="px-4 py-2">{actionsFor(b)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -429,7 +634,9 @@ async function Admin({
         <h2 id="past" className="font-medium text-ink">
           Past and cancelled sessions
         </h2>
-        <p className="text-sm text-bark">The last 30 days. Mark finished sessions as done.</p>
+        <p className="text-sm text-bark">
+          The last 30 days. Mark finished sessions as done.
+        </p>
         {past.length === 0 ? (
           <p className="text-sm text-bark">Nothing in the last 30 days.</p>
         ) : (
@@ -437,11 +644,13 @@ async function Admin({
             <table className="w-full text-left text-sm">
               <thead className="text-bark">
                 <tr>
-                  {["When", "Session", "Client", "Paid", "Status", ""].map((h) => (
-                    <th key={h} className="px-4 py-2 font-normal">
-                      {h}
-                    </th>
-                  ))}
+                  {["When", "Session", "Client", "Paid", "Status", ""].map(
+                    (h) => (
+                      <th key={h} className="px-4 py-2 font-normal">
+                        {h}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-edge text-ink/85">
@@ -453,8 +662,11 @@ async function Admin({
                     <td className="px-4 py-2">{serviceLabel(b)}</td>
                     <td className="px-4 py-2">{b.customerName}</td>
                     <td className="px-4 py-2 whitespace-nowrap">
-                      {formatMoney(b.booking.amount_paid_cents, b.booking.currency)} /{" "}
-                      {formatMoney(b.booking.total_cents, b.booking.currency)}
+                      {formatMoney(
+                        b.booking.amount_paid_cents,
+                        b.booking.currency,
+                      )}{" "}
+                      / {formatMoney(b.booking.total_cents, b.booking.currency)}
                     </td>
                     <td className="px-4 py-2">
                       {b.booking.status === "confirmed"
@@ -463,9 +675,7 @@ async function Admin({
                           ? "Done"
                           : "Cancelled"}
                     </td>
-                    <td className="px-4 py-2">
-                      <BookingActions booking={b.booking} canDelete={canDelete(b.booking)} />
-                    </td>
+                    <td className="px-4 py-2">{actionsFor(b)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -484,19 +694,28 @@ async function Admin({
               <li key={r.booking.id} className="space-y-1 p-4 text-sm">
                 <p className="text-ink">
                   {serviceLabel(r)} for {r.customerName}
-                  {r.customerEmail && <span className="text-bark"> ({r.customerEmail})</span>}
+                  {r.customerEmail && (
+                    <span className="text-bark"> ({r.customerEmail})</span>
+                  )}
                 </p>
                 <p className="text-bark">
                   {r.booking.quote_required
                     ? `${formatMoney(r.booking.amount_paid_cents, r.booking.currency)} deposit paid, quote needed`
                     : `Paid ${formatMoney(r.booking.amount_paid_cents, r.booking.currency)} of ${formatMoney(r.booking.total_cents, r.booking.currency)}`}
                 </p>
+                <p
+                  className={r.booking.claimed_by ? "text-ink/85" : "text-leaf"}
+                >
+                  {r.booking.claimed_by
+                    ? `Claimed by ${r.staffNames.join(", ")}`
+                    : "Not claimed yet: first to claim it gets it"}
+                </p>
                 {r.booking.notes && (
-                  <p className="whitespace-pre-wrap text-ink/85">{r.booking.notes}</p>
+                  <p className="whitespace-pre-wrap text-ink/85">
+                    {r.booking.notes}
+                  </p>
                 )}
-                <div className="pt-2">
-                  <BookingActions booking={r.booking} canDelete={canDelete(r.booking)} />
-                </div>
+                <div className="pt-2">{actionsFor(r)}</div>
               </li>
             ))}
           </ul>
@@ -520,8 +739,14 @@ async function Admin({
                     <li key={p.id} className="space-y-2 p-4 text-sm">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <p className="text-ink">{p.full_name || p.email}</p>
-                        <p className={linked.get(p.id) ? "text-leaf" : "text-red-700"}>
-                          {linked.get(p.id) ? "Bookable" : "Can't be booked yet"}
+                        <p
+                          className={
+                            linked.get(p.id) ? "text-leaf" : "text-red-700"
+                          }
+                        >
+                          {linked.get(p.id)
+                            ? "Bookable"
+                            : "Can't be booked yet"}
                         </p>
                       </div>
                       {conns.length ? (
@@ -540,7 +765,10 @@ async function Admin({
                                   .filter(Boolean)
                                   .join(", ") || "connected only"}
                                 {!c.is_active && (
-                                  <span className="text-red-700"> · needs reconnecting</span>
+                                  <span className="text-red-700">
+                                    {" "}
+                                    · needs reconnecting
+                                  </span>
                                 )}
                               </span>
                               {p.id !== user.id && (
@@ -555,7 +783,8 @@ async function Admin({
                         </ul>
                       ) : (
                         <p className="text-bark">
-                          No calendar connected. They can connect one from their account page.
+                          No calendar connected. They can connect one from their
+                          account page.
                         </p>
                       )}
                     </li>
@@ -573,36 +802,56 @@ async function Admin({
               Who runs each session
             </h2>
             <p className="text-sm text-bark">
-              Tick everyone who has to be there. Customers only see times when all of them are free
-              on their Google Calendars, and each of them gets the booking on their calendar. A
-              service with nobody ticked, or with someone who has no calendar set to block
-              bookings, can&apos;t be booked.
+              Tick everyone who can run it. Customers see a time when any one of
+              them is free on their Google Calendar, and the booking goes to
+              whichever free person has the fewest upcoming sessions, so work is
+              shared evenly. People without a calendar set to block bookings are
+              skipped until they connect one.
             </p>
             <ul className="divide-y divide-edge rounded-lg border border-edge">
               {slotServices.map((s) => {
                 const chosen = assigned.get(s.id) ?? new Set<string>();
                 const team = profiles.filter((p) => p.is_active);
-                const unlinked = team.filter((p) => chosen.has(p.id) && !linked.get(p.id));
+                const ready = team.filter(
+                  (p) => chosen.has(p.id) && linked.get(p.id),
+                );
+                const unlinked = team.filter(
+                  (p) => chosen.has(p.id) && !linked.get(p.id),
+                );
                 const status =
                   chosen.size === 0
                     ? "Not bookable: nobody assigned"
-                    : unlinked.length
-                      ? `Not bookable: waiting on ${unlinked
-                          .map((p) => p.full_name || p.email)
-                          .join(", ")} to connect a calendar`
-                      : "Bookable";
+                    : !ready.length
+                      ? "Not bookable: nobody ticked has a calendar blocking bookings"
+                      : unlinked.length
+                        ? `Bookable (skipping ${unlinked
+                            .map((p) => p.full_name || p.email)
+                            .join(", ")} until they connect a calendar)`
+                        : "Bookable";
                 return (
                   <li key={s.id} className="space-y-3 p-4 text-sm">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="text-ink">{s.name}</p>
-                      <p className={status === "Bookable" ? "text-leaf" : "text-red-700"}>
+                      <p
+                        className={
+                          status.startsWith("Bookable")
+                            ? "text-leaf"
+                            : "text-red-700"
+                        }
+                      >
                         {status}
                       </p>
                     </div>
-                    <form action={setServiceStaff} className="flex flex-wrap items-center gap-4">
+                    <form
+                      action={setServiceStaff}
+                      className="flex flex-wrap items-center gap-4"
+                    >
                       <input type="hidden" name="serviceId" value={s.id} />
                       {team.map((p) => (
-                        <label key={p.id} className="flex items-center gap-2 text-ink">
+                        <label
+                          key={p.id}
+                          className="flex items-center gap-2 text-ink"
+                        >
                           <input
                             type="checkbox"
                             name="staffId"
@@ -613,7 +862,10 @@ async function Admin({
                           <span>
                             {p.full_name || p.email}
                             {!linked.get(p.id) && (
-                              <span className="text-bark"> (no calendar blocking bookings)</span>
+                              <span className="text-bark">
+                                {" "}
+                                (no calendar blocking bookings)
+                              </span>
                             )}
                           </span>
                         </label>
@@ -632,9 +884,54 @@ async function Admin({
           </section>
 
           <section className="space-y-3">
+            <h2 id="prices" className="font-medium text-ink">
+              Prices
+            </h2>
+            <p className="text-sm text-bark">
+              What customers pay from now on. Bookings already made keep their
+              price; change one with Edit price on the booking.
+            </p>
+            <ul className="divide-y divide-edge rounded-lg border border-edge">
+              {allServices.map((s) => (
+                <li key={s.id} className="space-y-3 p-4 text-sm">
+                  <PriceForm service={s} />
+                  {addons
+                    .filter((a) => a.service_id === s.id)
+                    .map((a) => (
+                      <form
+                        key={a.id}
+                        action={setAddonPrice}
+                        className="flex flex-wrap items-center gap-2 pl-4"
+                      >
+                        <input type="hidden" name="addonId" value={a.id} />
+                        <span className="text-ink/85">Add-on: {a.name}</span>
+                        <label className="flex items-center gap-1 text-bark">
+                          <span>$</span>
+                          <input
+                            name="price"
+                            inputMode="decimal"
+                            required
+                            pattern="\d+(\.\d{1,2})?"
+                            defaultValue={(a.price_cents / 100).toFixed(2)}
+                            aria-label={`Price of ${a.name}`}
+                            className={`${input} w-24`}
+                          />
+                        </label>
+                        <button type="submit" className={smallButton}>
+                          Save
+                        </button>
+                      </form>
+                    ))}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="space-y-3">
             <h2 className="font-medium text-ink">Session length limits</h2>
             <p className="text-sm text-bark">
-              Longest session customers can book online. Leave blank for no limit.
+              Longest session customers can book online. Leave blank for no
+              limit.
             </p>
             <ul className="divide-y divide-edge rounded-lg border border-edge">
               {hourlyServices.map((s) => (
@@ -649,7 +946,10 @@ async function Admin({
                       {s.max_hours ? `${s.max_hours} hr maximum` : "no maximum"}
                     </p>
                   </div>
-                  <form action={setServiceMaxHours} className="flex items-center gap-2">
+                  <form
+                    action={setServiceMaxHours}
+                    className="flex items-center gap-2"
+                  >
                     <input type="hidden" name="serviceId" value={s.id} />
                     <label className="flex items-center gap-2 text-bark">
                       <span>Max hours</span>
@@ -689,11 +989,16 @@ async function Admin({
                   <div>
                     <p className="text-ink">{p.full_name || p.email}</p>
                     <p className="text-bark">
-                      {[p.email, formatPhone(p.phone)].filter(Boolean).join(" · ")} · calendar{" "}
-                      {linked.get(p.id) ? "ready" : "not ready"}
+                      {[p.email, formatPhone(p.phone)]
+                        .filter(Boolean)
+                        .join(" · ")}{" "}
+                      · calendar {linked.get(p.id) ? "ready" : "not ready"}
                     </p>
                   </div>
-                  <form action={setUserRole} className="flex items-center gap-2">
+                  <form
+                    action={setUserRole}
+                    className="flex items-center gap-2"
+                  >
                     <input type="hidden" name="userId" value={p.id} />
                     <select
                       name="role"
@@ -717,7 +1022,10 @@ async function Admin({
                 </li>
               ))}
             </ul>
-            <form action={addTeamMember} className="flex flex-wrap items-center gap-2 text-sm">
+            <form
+              action={addTeamMember}
+              className="flex flex-wrap items-center gap-2 text-sm"
+            >
               <input
                 name="who"
                 required
@@ -725,7 +1033,12 @@ async function Admin({
                 aria-label="Email or phone number of the new team member"
                 className={`${input} min-w-0 flex-1`}
               />
-              <select name="role" defaultValue="employee" aria-label="Role" className={input}>
+              <select
+                name="role"
+                defaultValue="employee"
+                aria-label="Role"
+                className={input}
+              >
                 <option value="employee">Employee</option>
                 <option value="admin">Admin</option>
               </select>
@@ -734,7 +1047,8 @@ async function Admin({
               </button>
             </form>
             <p className="text-sm text-bark">
-              New team members sign up on the site like a customer first, then you add them here.
+              New team members sign up on the site like a customer first, then
+              you add them here.
             </p>
           </section>
         </>

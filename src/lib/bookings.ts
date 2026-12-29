@@ -9,7 +9,11 @@ import {
   paymentReceiptEmail,
   quoteReadyEmail,
 } from "./email/templates";
-import { createSessionEvent, deleteSessionEvent, type SessionEvent } from "./google/calendar";
+import {
+  createSessionEvent,
+  deleteSessionEvent,
+  type SessionEvent,
+} from "./google/calendar";
 import { serviceLabel, type BookingDetail } from "./booking-detail";
 import { syncBookingToBase } from "./lark/notify";
 import {
@@ -18,7 +22,11 @@ import {
   notifyPaymentConflict,
   notifyPaymentReceipt,
   notifyPaymentVoided,
+  notifyPriceChanged,
   notifyQuoteSet,
+  notifyRequestClaim,
+  notifySessionOffered,
+  notifySessionTaken,
 } from "./team-alerts";
 import type { Booking, CalendarConnection, Profile, Service } from "./types";
 
@@ -35,49 +43,87 @@ export async function loadBookingDetails(
 
   const { data: staffRows, error: staffErr } = await admin
     .from("booking_staff")
-    .select("booking_id, staff_id")
+    .select("booking_id, staff_id, offered_at")
     .in("booking_id", ids);
   if (staffErr) throw new Error(staffErr.message);
 
   const profileIds = [
-    ...new Set([...bookings.map((b) => b.customer_id), ...(staffRows ?? []).map((r) => r.staff_id)]),
+    ...new Set([
+      ...bookings.map((b) => b.customer_id),
+      ...bookings.flatMap((b) => (b.claimed_by ? [b.claimed_by] : [])),
+      ...(staffRows ?? []).map((r) => r.staff_id),
+    ]),
   ];
   const [profilesRes, servicesRes, addonsRes] = await Promise.all([
-    admin.from("profiles").select("id, full_name, email, phone").in("id", profileIds),
-    admin.from("services").select("id, name").in("id", [...new Set(bookings.map((b) => b.service_id))]),
-    admin.from("booking_addons").select("booking_id, name").in("booking_id", ids),
+    admin
+      .from("profiles")
+      .select("id, full_name, email, phone")
+      .in("id", profileIds),
+    admin
+      .from("services")
+      .select("id, name")
+      .in("id", [...new Set(bookings.map((b) => b.service_id))]),
+    admin
+      .from("booking_addons")
+      .select("booking_id, name")
+      .in("booking_id", ids),
   ]);
   if (profilesRes.error) throw new Error(profilesRes.error.message);
   if (servicesRes.error) throw new Error(servicesRes.error.message);
   if (addonsRes.error) throw new Error(addonsRes.error.message);
 
   const profiles = new Map(
-    (profilesRes.data as Pick<Profile, "id" | "full_name" | "email" | "phone">[]).map((p) => [p.id, p]),
+    (
+      profilesRes.data as Pick<
+        Profile,
+        "id" | "full_name" | "email" | "phone"
+      >[]
+    ).map((p) => [p.id, p]),
   );
-  const services = new Map((servicesRes.data as Pick<Service, "id" | "name">[]).map((s) => [s.id, s]));
-  const nameOf = (id: string) => profiles.get(id)?.full_name || profiles.get(id)?.email || "Unknown";
+  const services = new Map(
+    (servicesRes.data as Pick<Service, "id" | "name">[]).map((s) => [s.id, s]),
+  );
+  const nameOf = (id: string) =>
+    profiles.get(id)?.full_name || profiles.get(id)?.email || "Unknown";
 
-  return bookings.map((booking) => ({
-    booking,
-    serviceName: services.get(booking.service_id)?.name ?? "Session",
-    customerName: nameOf(booking.customer_id),
-    customerEmail: profiles.get(booking.customer_id)?.email ?? null,
-    customerPhone: profiles.get(booking.customer_id)?.phone ?? null,
-    staffNames: (staffRows ?? []).filter((r) => r.booking_id === booking.id).map((r) => nameOf(r.staff_id)),
-    addonNames: (addonsRes.data ?? [])
-      .filter((r) => r.booking_id === booking.id)
-      .map((r) => r.name as string),
-  }));
+  return bookings.map((booking) => {
+    const rows = (staffRows ?? []).filter((r) => r.booking_id === booking.id);
+    // Requests have no session rows; whoever claimed the work runs it.
+    const staffIds = booking.claimed_by
+      ? [booking.claimed_by]
+      : rows.map((r) => r.staff_id as string);
+    return {
+      booking,
+      serviceName: services.get(booking.service_id)?.name ?? "Session",
+      customerName: nameOf(booking.customer_id),
+      customerEmail: profiles.get(booking.customer_id)?.email ?? null,
+      customerPhone: profiles.get(booking.customer_id)?.phone ?? null,
+      staffIds,
+      staffNames: staffIds.map(nameOf),
+      offered: rows.some((r) => r.offered_at),
+      addonNames: (addonsRes.data ?? [])
+        .filter((r) => r.booking_id === booking.id)
+        .map((r) => r.name as string),
+    };
+  });
 }
 
-export async function loadBookingDetail(admin: SupabaseClient, bookingId: string) {
-  const { data, error } = await admin.from("bookings").select("*").eq("id", bookingId).maybeSingle();
+export async function loadBookingDetail(
+  admin: SupabaseClient,
+  bookingId: string,
+) {
+  const { data, error } = await admin
+    .from("bookings")
+    .select("*")
+    .eq("id", bookingId)
+    .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
   return (await loadBookingDetails(admin, [data as Booking]))[0];
 }
 
-export type PaymentOutcome = "recorded" | "confirmed" | "already_confirmed" | "conflict";
+export type PaymentOutcome =
+  "recorded" | "confirmed" | "already_confirmed" | "conflict";
 
 /**
  * Everything that follows a verified payment: calendar events for the team,
@@ -88,14 +134,25 @@ export async function runPaymentSideEffects(
   admin: SupabaseClient,
   bookingId: string,
   outcome: PaymentOutcome,
-  payment: { squarePaymentId: string; amountCents: number; currency: string; receiptUrl: string | null },
+  payment: {
+    squarePaymentId: string;
+    amountCents: number;
+    currency: string;
+    receiptUrl: string | null;
+  },
 ): Promise<void> {
   const detail = await loadBookingDetail(admin, bookingId);
   if (!detail) return;
   const tasks: Promise<unknown>[] = [];
 
   if (outcome === "conflict") {
-    tasks.push(notifyPaymentConflict(detail, payment.squarePaymentId, payment.amountCents));
+    tasks.push(
+      notifyPaymentConflict(
+        detail,
+        payment.squarePaymentId,
+        payment.amountCents,
+      ),
+    );
   } else {
     tasks.push(
       notifyPaymentReceipt(
@@ -125,7 +182,13 @@ export async function runPaymentSideEffects(
         admin,
         detail,
         "receipt",
-        (b) => paymentReceiptEmail(b, payment.amountCents, "card, online", payment.receiptUrl),
+        (b) =>
+          paymentReceiptEmail(
+            b,
+            payment.amountCents,
+            "card, online",
+            payment.receiptUrl,
+          ),
         payment.squarePaymentId,
       ),
     );
@@ -135,18 +198,28 @@ export async function runPaymentSideEffects(
   await settle(bookingId, tasks);
 }
 
-function syncToBase(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
+function syncToBase(
+  admin: SupabaseClient,
+  detail: BookingDetail,
+): Promise<void> {
   return syncBookingToBase(detail).then(async (recordId) => {
     if (recordId && recordId !== detail.booking.lark_record_id) {
-      await admin.from("bookings").update({ lark_record_id: recordId }).eq("id", detail.booking.id);
+      await admin
+        .from("bookings")
+        .update({ lark_record_id: recordId })
+        .eq("id", detail.booking.id);
     }
   });
 }
 
-async function settle(bookingId: string, tasks: Promise<unknown>[]): Promise<void> {
+async function settle(
+  bookingId: string,
+  tasks: Promise<unknown>[],
+): Promise<void> {
   const results = await Promise.allSettled(tasks);
   for (const r of results) {
-    if (r.status === "rejected") console.error("[booking side effect]", bookingId, r.reason);
+    if (r.status === "rejected")
+      console.error("[booking side effect]", bookingId, r.reason);
   }
 }
 
@@ -160,11 +233,16 @@ export type StaffChange =
       by: string;
     }
   | { kind: "voided"; amountCents: number; by: string }
-  | { kind: "quote"; by: string };
+  | { kind: "quote"; by: string }
+  | { kind: "price"; previousCents: number; by: string }
+  | { kind: "offered"; by: string }
+  | { kind: "taken"; fromStaffId: string; fromName: string; by: string }
+  | { kind: "claimed"; by: string }
+  | { kind: "released"; by: string };
 
 /**
- * Lark message and tracking-sheet update after staff change a booking's
- * money from the admin portal. Best-effort, like the webhook side effects.
+ * Alerts, calendar moves and the tracking-sheet update after staff change a
+ * booking from the portal. Best-effort, like the webhook side effects.
  */
 export async function runStaffChangeSideEffects(
   admin: SupabaseClient,
@@ -192,14 +270,23 @@ export async function runStaffChangeSideEffects(
           admin,
           detail,
           "receipt",
-          (b) => paymentReceiptEmail(b, change.amountCents, change.method.toLowerCase(), null),
+          (b) =>
+            paymentReceiptEmail(
+              b,
+              change.amountCents,
+              change.method.toLowerCase(),
+              null,
+            ),
           change.paymentId,
         ),
         syncToBase(admin, detail),
       );
       break;
     case "voided":
-      tasks.push(notifyPaymentVoided(detail, change.amountCents, change.by), syncToBase(admin, detail));
+      tasks.push(
+        notifyPaymentVoided(detail, change.amountCents, change.by),
+        syncToBase(admin, detail),
+      );
       break;
     case "quote":
       tasks.push(
@@ -208,14 +295,41 @@ export async function runStaffChangeSideEffects(
         syncToBase(admin, detail),
       );
       break;
+    case "price":
+      tasks.push(notifyPriceChanged(detail, change.previousCents, change.by), syncToBase(admin, detail));
+      break;
+    case "offered":
+      tasks.push(notifySessionOffered(detail, change.by));
+      break;
+    case "taken":
+      tasks.push(
+        moveStaffCalendar(admin, detail, change.fromStaffId),
+        notifySessionTaken(detail, change.fromName, change.by),
+        syncToBase(admin, detail),
+      );
+      break;
+    case "claimed":
+    case "released":
+      tasks.push(
+        notifyRequestClaim(detail, change.by, change.kind === "released"),
+        syncToBase(admin, detail),
+      );
+      break;
   }
   await settle(bookingId, tasks);
 }
 
-function sessionEvent(detail: BookingDetail, forStaff: boolean): SessionEvent | null {
+function sessionEvent(
+  detail: BookingDetail,
+  forStaff: boolean,
+): SessionEvent | null {
   const { booking } = detail;
   if (!booking.starts_at || !booking.ends_at) return null; // request-type booking: no time slot
-  const base = { bookingId: booking.id, startsAt: booking.starts_at, endsAt: booking.ends_at };
+  const base = {
+    bookingId: booking.id,
+    startsAt: booking.starts_at,
+    endsAt: booking.ends_at,
+  };
   if (forStaff) {
     return {
       ...base,
@@ -246,7 +360,10 @@ function sessionEvent(detail: BookingDetail, forStaff: boolean): SessionEvent | 
  * the staff running it, and the client who booked it. Best-effort; a failed
  * calendar never blocks the booking.
  */
-async function addToCalendars(admin: SupabaseClient, detail: BookingDetail): Promise<void> {
+async function addToCalendars(
+  admin: SupabaseClient,
+  detail: BookingDetail,
+): Promise<void> {
   const { booking } = detail;
   if (!booking.starts_at || !booking.ends_at) return;
   const { data: staff } = await admin
@@ -279,7 +396,42 @@ async function addToCalendars(admin: SupabaseClient, detail: BookingDetail): Pro
     }),
   );
   for (const r of results) {
-    if (r.status === "rejected") console.error("[calendar event]", booking.id, r.reason);
+    if (r.status === "rejected")
+      console.error("[calendar event]", booking.id, r.reason);
+  }
+}
+
+/**
+ * After a session changes hands: off the previous person's calendars and onto
+ * the new person's. The client's calendar is left alone.
+ */
+async function moveStaffCalendar(
+  admin: SupabaseClient,
+  detail: BookingDetail,
+  fromStaffId: string,
+): Promise<void> {
+  const { booking } = detail;
+  const ev = sessionEvent(detail, true);
+  if (!ev) return;
+  const { data: conns } = await admin
+    .from("calendar_connections")
+    .select("*")
+    .in("user_id", [fromStaffId, ...detail.staffIds])
+    .eq("is_active", true);
+  const results = await Promise.allSettled(
+    ((conns ?? []) as CalendarConnection[]).map(async (conn) => {
+      if (conn.user_id === fromStaffId) return deleteSessionEvent(admin, conn, booking.id);
+      if (!conn.add_sessions) return;
+      const eventId = await createSessionEvent(admin, conn, ev);
+      await admin
+        .from("booking_staff")
+        .update({ google_event_id: eventId })
+        .eq("booking_id", booking.id)
+        .eq("staff_id", conn.user_id);
+    }),
+  );
+  for (const r of results) {
+    if (r.status === "rejected") console.error("[calendar move]", booking.id, r.reason);
   }
 }
 
@@ -287,23 +439,32 @@ async function addToCalendars(admin: SupabaseClient, detail: BookingDetail): Pro
  * Takes a session off every connected calendar it was added to: the staff
  * assigned to it and the client. Best-effort, like adding it.
  */
-export async function removeFromCalendars(admin: SupabaseClient, booking: Booking): Promise<void> {
+export async function removeFromCalendars(
+  admin: SupabaseClient,
+  booking: Booking,
+): Promise<void> {
   if (!booking.starts_at) return;
   const { data: staff } = await admin
     .from("booking_staff")
     .select("staff_id")
     .eq("booking_id", booking.id);
-  const owners = [...(staff ?? []).map((s) => s.staff_id as string), booking.customer_id];
+  const owners = [
+    ...(staff ?? []).map((s) => s.staff_id as string),
+    booking.customer_id,
+  ];
   const { data: conns } = await admin
     .from("calendar_connections")
     .select("*")
     .in("user_id", owners)
     .eq("is_active", true);
   const results = await Promise.allSettled(
-    ((conns ?? []) as CalendarConnection[]).map((conn) => deleteSessionEvent(admin, conn, booking.id)),
+    ((conns ?? []) as CalendarConnection[]).map((conn) =>
+      deleteSessionEvent(admin, conn, booking.id),
+    ),
   );
   for (const r of results) {
-    if (r.status === "rejected") console.error("[calendar remove]", booking.id, r.reason);
+    if (r.status === "rejected")
+      console.error("[calendar remove]", booking.id, r.reason);
   }
 }
 
@@ -323,7 +484,11 @@ export async function runCancellationSideEffects(
     notifyBookingCancelled(detail, change.by, change.reason),
     syncToBase(admin, detail),
     ...(change.emailClient
-      ? [emailCustomer(admin, detail, "cancelled", (b) => bookingCancelledEmail(b, change.reason))]
+      ? [
+          emailCustomer(admin, detail, "cancelled", (b) =>
+            bookingCancelledEmail(b, change.reason),
+          ),
+        ]
       : []),
   ]);
 }
@@ -343,7 +508,9 @@ export async function addUpcomingSessions(
     .select("booking_id")
     .eq("staff_id", conn.user_id)
     .eq("active", true);
-  const runningIds = new Set((running ?? []).map((r) => r.booking_id as string));
+  const runningIds = new Set(
+    (running ?? []).map((r) => r.booking_id as string),
+  );
   const filters = [`customer_id.eq.${conn.user_id}`];
   if (runningIds.size) filters.push(`id.in.(${[...runningIds].join(",")})`);
   const { data } = await admin
@@ -363,7 +530,8 @@ export async function addUpcomingSessions(
     }),
   );
   for (const r of results) {
-    if (r.status === "rejected") console.error("[calendar backfill]", conn.id, r.reason);
+    if (r.status === "rejected")
+      console.error("[calendar backfill]", conn.id, r.reason);
   }
 }
 
@@ -375,5 +543,11 @@ export async function sendBalanceRequest(
 ): Promise<boolean> {
   const detail = await loadBookingDetail(admin, bookingId);
   if (!detail) return false;
-  return emailCustomer(admin, detail, "balance_request", balanceRequestEmail, requestedAt);
+  return emailCustomer(
+    admin,
+    detail,
+    "balance_request",
+    balanceRequestEmail,
+    requestedAt,
+  );
 }

@@ -217,6 +217,62 @@ export function notifyBookingCancelled(d: BookingDetail, by: string, reason: str
   });
 }
 
+/** Someone offered their session to the rest of the team. */
+export function notifySessionOffered(d: BookingDetail, by: string) {
+  return send({
+    channel: "bookings",
+    tone: "blue",
+    title: `Up for grabs: ${serviceLabel(d)}`,
+    lines: [
+      ...sessionLines(d),
+      `**Offered by:** ${by}`,
+      `Free then? Take it from ${serverEnv.appUrl}/dashboard.`,
+    ],
+  });
+}
+
+/** An offered session changed hands. */
+export function notifySessionTaken(d: BookingDetail, from: string, to: string) {
+  return send({
+    channel: "bookings",
+    tone: "green",
+    title: `Session taken: ${serviceLabel(d)}`,
+    lines: [...sessionLines(d), `**Handed over:** ${from} → ${to}`],
+  });
+}
+
+/** Someone on the team claimed a paid request, or let it go again. */
+export function notifyRequestClaim(d: BookingDetail, by: string, released: boolean) {
+  return send({
+    channel: "bookings",
+    tone: released ? "orange" : "green",
+    title: released ? `Request open again: ${serviceLabel(d)}` : `Request claimed: ${serviceLabel(d)}`,
+    lines: [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**Service:** ${serviceLabel(d)}`,
+      released
+        ? `**Released by:** ${by}. Claim it from ${serverEnv.appUrl}/dashboard.`
+        : `**Claimed by:** ${by}`,
+    ],
+  });
+}
+
+/** An admin changed what a booking costs. */
+export function notifyPriceChanged(d: BookingDetail, previousCents: number, by: string) {
+  return send({
+    channel: "finance",
+    tone: "turquoise",
+    title: `Price changed: ${formatMoney(previousCents, d.booking.currency)} → ${formatMoney(d.booking.total_cents, d.booking.currency)}`,
+    lines: [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**Service:** ${serviceLabel(d)}`,
+      `**When:** ${formatWhen(d.booking, publicEnv.studioTimezone)}`,
+      paidLine(d.booking),
+      `**Changed by:** ${by}`,
+    ],
+  });
+}
+
 function scheduleLines(sessions: BookingDetail[]): string[] {
   const lines = sessions.length
     ? sessions.map((d) => {

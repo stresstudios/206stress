@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { consolidateBusy, generateSlots, mergeIntervals } from "@/lib/availability/intervals";
+import {
+  consolidateBusy,
+  generateSlots,
+  mergeIntervals,
+  slotsWithAnyoneFree,
+} from "@/lib/availability/intervals";
 import { addDays, dateInTz, localDayBounds, weekdayOf, zonedTimeToUtc } from "@/lib/time";
 
 const MIN = 60_000;
@@ -126,5 +131,35 @@ describe("time zones", () => {
     expect(dateInTz(new Date("2030-01-16T06:30:00Z"), LA)).toBe("2030-01-15");
     expect(weekdayOf("2030-01-15")).toBe(2); // Tuesday
     expect(addDays("2030-12-31", 1)).toBe("2031-01-01");
+  });
+});
+
+describe("slotsWithAnyoneFree", () => {
+  const day = { start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T13:00:00Z") };
+  const opts = { windows: [day], durationMs: HOUR, stepMs: HOUR };
+
+  it("offers a slot when any one person is free and lists who", () => {
+    const slots = slotsWithAnyoneFree(
+      [
+        { id: "a", busy: [{ start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T11:00:00Z") }] },
+        { id: "b", busy: [{ start: at("2030-01-07T11:00:00Z"), end: at("2030-01-07T13:00:00Z") }] },
+      ],
+      opts,
+    );
+    expect(starts(slots)).toEqual(["10:00", "11:00", "12:00"]);
+    expect(slots.map((s) => s.staffIds)).toEqual([["b"], ["a"], ["a"]]);
+  });
+
+  it("drops times when everyone is busy, and pads each person's own sessions", () => {
+    const busy = [{ start: at("2030-01-07T11:00:00Z"), end: at("2030-01-07T12:00:00Z") }];
+    const slots = slotsWithAnyoneFree(
+      [
+        { id: "a", busy },
+        { id: "b", busy },
+      ],
+      opts,
+      15 * MIN,
+    );
+    expect(starts(slots)).toEqual([]);
   });
 });

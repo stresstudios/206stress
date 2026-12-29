@@ -6,7 +6,7 @@ import { maxHoursFor } from "../pricing";
 import { conflictCalendarsFor } from "./calendars";
 import { dateInTz, localDayBounds } from "../time";
 import type { CalendarConnection, Service } from "../types";
-import { consolidateBusy, generateSlots, type Interval } from "./intervals";
+import { slotsWithAnyoneFree, type Interval } from "./intervals";
 
 /** Gap between offered start times. */
 export const SLOT_STEP_MINUTES = 30;
@@ -30,23 +30,29 @@ export interface AvailabilityResult {
   reason?: UnavailableReason;
 }
 
+interface StaffedAvailability extends Omit<AvailabilityResult, "slots"> {
+  /** Each open slot with the team members free for all of it. */
+  slots: { start: string; end: string; staffIds: string[] }[];
+}
+
 /**
  * Consolidated availability for one service on one studio-local date.
  * `hours` is the session length for hourly services and ignored otherwise.
  *
- * For every staff member the service requires, busy time is gathered from two
- * sources: every Google Calendar they've set to block bookings (via Freebusy,
- * with that account's own OAuth grant) and bookings already held or confirmed in this platform. All of it is
- * unioned into one busy list, and a slot is offered only if it avoids that
- * union entirely, i.e. only when every required person is free.
+ * Each session needs one person from the service's team. For every team
+ * member, busy time comes from two sources: every Google Calendar they've set
+ * to block bookings (via Freebusy, with that account's own OAuth grant) and
+ * sessions already held or confirmed for them here. A slot is offered when at
+ * least one of them is free for all of it.
  *
  * The studio runs 24/7, so there are no opening hours: every start time on
  * the date (every SLOT_STEP_MINUTES from local midnight) is a candidate, and
  * a session may run past midnight into the next day.
  *
- * The engine fails closed: if any required person has no calendar set to
- * block bookings, or one of theirs needs reconnecting, the day shows no slots, and if Google cannot be reached the call throws
- * (CalendarUnavailableError) rather than guess.
+ * The engine fails closed per person: someone with no calendar set to block
+ * bookings, or with one that needs reconnecting, is left out (their free time
+ * can't be trusted). If nobody is left the day shows no slots, and if Google
+ * cannot be reached the call throws (CalendarUnavailableError) rather than guess.
  */
 export async function getAvailability(
   admin: SupabaseClient,
@@ -55,8 +61,20 @@ export async function getAvailability(
   hours?: number,
   now: Date = new Date(),
 ): Promise<AvailabilityResult> {
+  const result = await getStaffedAvailability(admin, serviceId, date, hours, now);
+  // Who is free stays on the server.
+  return { ...result, slots: result.slots.map(({ start, end }) => ({ start, end })) };
+}
+
+async function getStaffedAvailability(
+  admin: SupabaseClient,
+  serviceId: string,
+  date: string,
+  hours: number | undefined,
+  now: Date,
+): Promise<StaffedAvailability> {
   const timeZone = publicEnv.studioTimezone;
-  const empty = (reason: UnavailableReason): AvailabilityResult => ({
+  const empty = (reason: UnavailableReason): StaffedAvailability => ({
     date,
     timeZone,
     slots: [],
@@ -95,8 +113,12 @@ export async function getAvailability(
     .in("user_id", staffIds)
     .eq("check_conflicts", true);
   if (connErr) throw new Error(connErr.message);
-  const connections = conflictCalendarsFor(staffIds, (connRows ?? []) as CalendarConnection[]);
-  if (!connections) return empty("staff_calendar_unlinked");
+  const conns = (connRows ?? []) as CalendarConnection[];
+  const people = staffIds.flatMap((id) => {
+    const calendars = conflictCalendarsFor([id], conns);
+    return calendars ? [{ id, calendars }] : [];
+  });
+  if (!people.length) return empty("staff_calendar_unlinked");
 
   const durationMs = durationMinutes * 60_000;
   const day = localDayBounds(date, timeZone);
@@ -112,26 +134,42 @@ export async function getAvailability(
 
   const [calendarBusy, internal] = await Promise.all([
     // One Freebusy call per connected account, in parallel, each with its own token.
-    Promise.all(connections.map((c) => fetchBusy(admin, c, from, to))),
+    Promise.all(
+      people.map(async (p) =>
+        (await Promise.all(p.calendars.map((c) => fetchBusy(admin, c, from, to)))).flat(),
+      ),
+    ),
     admin.rpc("get_staff_busy", {
-      p_staff: staffIds,
+      p_staff: people.map((p) => p.id),
       p_from: from.toISOString(),
       p_to: to.toISOString(),
     }),
   ]);
   if (internal.error) throw new Error(internal.error.message);
 
-  const internalBusy: Interval[] = (
-    (internal.data ?? []) as { starts_at: string; ends_at: string }[]
-  ).map((r) => ({ start: Date.parse(r.starts_at), end: Date.parse(r.ends_at) }));
-
-  const slots = generateSlots({
-    windows: [window],
-    busy: consolidateBusy([...calendarBusy, internalBusy], padMs),
-    durationMs,
-    stepMs: SLOT_STEP_MINUTES * 60_000,
-    notBefore: now.getTime() + MIN_NOTICE_MINUTES * 60_000,
-  });
+  const internalRows = (internal.data ?? []) as {
+    staff_id: string;
+    starts_at: string;
+    ends_at: string;
+  }[];
+  const slots = slotsWithAnyoneFree(
+    people.map((p, i) => ({
+      id: p.id,
+      busy: [
+        ...calendarBusy[i],
+        ...internalRows
+          .filter((r) => r.staff_id === p.id)
+          .map((r) => ({ start: Date.parse(r.starts_at), end: Date.parse(r.ends_at) })),
+      ],
+    })),
+    {
+      windows: [window],
+      durationMs,
+      stepMs: SLOT_STEP_MINUTES * 60_000,
+      notBefore: now.getTime() + MIN_NOTICE_MINUTES * 60_000,
+    },
+    padMs,
+  );
 
   return {
     date,
@@ -139,6 +177,7 @@ export async function getAvailability(
     slots: slots.map((s) => ({
       start: new Date(s.start).toISOString(),
       end: new Date(s.end).toISOString(),
+      staffIds: s.staffIds,
     })),
   };
 }
@@ -151,14 +190,17 @@ function sessionMinutes(service: Service, hours: number | undefined): number | n
   return hours * 60;
 }
 
-/** Re-checks a specific start time against live calendars before holding it. */
-export async function isSlotAvailable(
+/**
+ * Re-checks a specific start time against live calendars before holding it.
+ * Returns the team members free for the whole session (empty if none).
+ */
+export async function freeStaffAt(
   admin: SupabaseClient,
   serviceId: string,
   startsAt: Date,
   hours?: number,
-): Promise<boolean> {
+): Promise<string[]> {
   const date = dateInTz(startsAt, publicEnv.studioTimezone);
-  const { slots } = await getAvailability(admin, serviceId, date, hours);
-  return slots.some((s) => Date.parse(s.start) === startsAt.getTime());
+  const { slots } = await getStaffedAvailability(admin, serviceId, date, hours, new Date());
+  return slots.find((s) => Date.parse(s.start) === startsAt.getTime())?.staffIds ?? [];
 }
