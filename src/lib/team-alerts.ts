@@ -428,3 +428,13 @@ export const postScheduleReminder = (
     title,
     lines: scheduleLines(sessions),
   });
+
+/** A distribution release moved (submitted, approved...). */
+export function notifyDistro(a: {
+  tone: Tone;
+  title: string;
+  lines: string[];
+  link?: string;
+}) {
+  return send({ channel: "bookings", ...a });
+}

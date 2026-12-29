@@ -96,6 +96,16 @@ export function AdminNav({ isAdmin }: { isAdmin: boolean }) {
         <Link href="/admin/deliver" className={idle}>
           Deliver files
         </Link>
+        {isAdmin && (
+          <>
+            <Link href="/admin/distro" className={idle}>
+              Distro
+            </Link>
+            <Link href="/admin/users" className={idle}>
+              Users
+            </Link>
+          </>
+        )}
         {links.map(([id, label], i) => (
           <span key={id} className="contents">
             {isAdmin && i === TEAM.length && (

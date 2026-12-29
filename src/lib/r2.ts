@@ -228,3 +228,31 @@ export async function abortMultipartUpload(key: string, uploadId: string) {
 export async function deleteObject(key: string) {
   await call("DELETE", key, {});
 }
+
+/** A link that opens the object in the browser (to play audio or show an image), for LINK_SECONDS. */
+export const signedViewUrl = (key: string) => presign("GET", key, {});
+
+/** The first `bytes` bytes of an object, for checking its format. */
+export async function readObjectStart(
+  key: string,
+  bytes: number,
+): Promise<Uint8Array> {
+  const res = await call(
+    "GET",
+    key,
+    {},
+    {
+      headers: { range: `bytes=0-${bytes - 1}` },
+    },
+  );
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** The whole object as a stream, for building an export without holding it in memory. */
+export async function objectStream(
+  key: string,
+): Promise<ReadableStream<Uint8Array>> {
+  const res = await call("GET", key, {});
+  if (!res.body) throw new R2Error("R2 returned an empty body");
+  return res.body;
+}

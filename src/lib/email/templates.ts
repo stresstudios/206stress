@@ -44,7 +44,7 @@ const balanceOf = (b: EmailBooking) =>
 const firstName = (b: EmailBooking) =>
   b.customerName.split(/\s+/)[0] || "there";
 
-interface Section {
+export interface Section {
   /** Plain paragraphs, escaped on output. */
   lines: string[];
   /** Label/value rows for the summary table. */
@@ -55,9 +55,14 @@ interface Section {
 }
 
 /** One layout for every email: white page, black text, studio green button. */
-function render(
+function render(subject: string, b: EmailBooking, section: Section): Email {
+  return studioEmail(subject, firstName(b), section);
+}
+
+/** The studio layout for any email, greeting `name` ("Hi Sam,"). */
+export function studioEmail(
   subject: string,
-  b: EmailBooking,
+  name: string,
   { lines, rows, button, footnote }: Section,
 ): Email {
   const html = `<!doctype html>
@@ -66,7 +71,7 @@ function render(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
 <tr><td style="font-weight:700;letter-spacing:.06em;color:#1f5225;padding-bottom:24px">STRESS STUDIOS</td></tr>
 <tr><td style="font-size:15px;line-height:1.55">
-<p style="margin:0 0 16px">Hi ${esc(firstName(b))},</p>
+<p style="margin:0 0 16px">Hi ${esc(name || "there")},</p>
 ${lines.map((l) => `<p style="margin:0 0 16px">${esc(l)}</p>`).join("\n")}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;border-top:1px solid #3d2c1e;border-bottom:1px solid #3d2c1e">
 ${rows
@@ -90,7 +95,7 @@ ${
 </td></tr></table></td></tr></table></body></html>`;
 
   const text = [
-    `Hi ${firstName(b)},`,
+    `Hi ${name || "there"},`,
     "",
     ...lines.flatMap((l) => [l, ""]),
     ...rows.map(([k, v]) => `${k}: ${v}`),

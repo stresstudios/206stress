@@ -8,14 +8,20 @@ import "./globals.css";
 import { LogoBackdrop } from "@/components/spinning-logo";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+const geistMono = Geist_Mono({
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
+});
 
 const description =
   "Recording, mixing and mastering, music videos, reels, podcasts and photo shoots at Stress Studios.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "https://madebystress.com"),
-  title: { default: "Stress Studios | Book a session", template: "%s | Stress Studios" },
+  title: {
+    default: "Stress Studios | Book a session",
+    template: "%s | Stress Studios",
+  },
   description,
   openGraph: {
     type: "website",
@@ -40,6 +46,11 @@ async function AccountNav() {
       <Link href="/dashboard" className="hover:text-ink">
         {isStaff(user) ? "Dashboard" : "My bookings"}
       </Link>
+      {user.distroAccess && (
+        <Link href="/distro" className="hover:text-ink">
+          Distro
+        </Link>
+      )}
       <Link href="/account" className="hover:text-ink">
         Account
       </Link>
@@ -59,12 +70,18 @@ async function AccountNav() {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+    >
       <body className="flex min-h-full flex-col font-sans">
         <LogoBackdrop />
         <header className="border-b border-edge">
           <nav className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-sm text-bark">
-            <Link href="/" className="flex items-center gap-3 font-semibold tracking-wide text-ink">
+            <Link
+              href="/"
+              className="flex items-center gap-3 font-semibold tracking-wide text-ink"
+            >
               <Image src="/logo.png" alt="" width={28} height={32} priority />
               STRESS STUDIOS
             </Link>
@@ -78,7 +95,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </div>
           </nav>
         </header>
-        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">{children}</main>
+        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">
+          {children}
+        </main>
         <footer className="border-t border-edge px-4 py-6 text-center text-xs text-bark">
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <span>Stress Studios, LLC</span>

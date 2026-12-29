@@ -8,6 +8,8 @@ export interface SessionUser {
   email: string | null;
   fullName: string | null;
   role: UserRole;
+  /** May use the distribution pages (set by an admin; separate from role). */
+  distroAccess: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, full_name, email, is_active")
+    .select("role, full_name, email, is_active, distro_access")
     .eq("id", user.id)
     .maybeSingle();
   if (!profile || !profile.is_active) return null;
@@ -34,6 +36,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     email: profile.email ?? user.email ?? null,
     fullName: profile.full_name,
     role: profile.role as UserRole,
+    distroAccess: Boolean(profile.distro_access),
   };
 }
 
