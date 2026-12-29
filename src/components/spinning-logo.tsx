@@ -1,30 +1,67 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
 /**
- * The studio's spinning "S". A short looping video (far smaller than the
- * original GIF), drawn with `multiply` so its white background disappears
- * into the page. Visitors who ask for reduced motion get a still frame.
+ * The studio's spinning "S". A still of the logo shows first; a short
+ * looping video (drawn with `multiply` so its white background disappears
+ * into the page) takes its place only once it is actually playing. So when
+ * the video can't play (the visitor asks for reduced motion, a phone is in
+ * low power mode, or it hasn't loaded yet), the still stays instead of a
+ * frozen frame or an empty box.
  */
 export function SpinningLogo({ className = "" }: { className?: string }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const v = video.current;
+    const b = box.current;
+    if (!v || !b) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const show = () => (b.dataset.playing = "1");
+    const hide = () => delete b.dataset.playing;
+    const start = () => {
+      if (reduce.matches) {
+        v.pause();
+        hide();
+      } else {
+        // Rejected in low power mode and similar; the still simply stays.
+        v.play().catch(hide);
+      }
+    };
+    v.addEventListener("playing", show);
+    v.addEventListener("pause", hide);
+    reduce.addEventListener("change", start);
+    start();
+    return () => {
+      v.removeEventListener("playing", show);
+      v.removeEventListener("pause", hide);
+      reduce.removeEventListener("change", start);
+    };
+  }, []);
+
   return (
     <span
-      className={`relative block aspect-square ${className}`}
+      ref={box}
+      className={`group relative block aspect-square ${className}`}
       aria-hidden="true"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/stress-spin-still.webp"
+        src="/stress-logo-still.webp"
         alt=""
-        className="absolute inset-0 hidden h-full w-full mix-blend-multiply motion-reduce:block"
+        className="absolute inset-0 h-full w-full mix-blend-multiply group-data-[playing]:invisible"
       />
       <video
+        ref={video}
         src="/stress-spin.mp4"
-        poster="/stress-spin-still.webp"
-        autoPlay
         muted
         loop
         playsInline
         preload="auto"
         disablePictureInPicture
-        className="absolute inset-0 h-full w-full mix-blend-multiply motion-reduce:hidden"
+        className="invisible absolute inset-0 h-full w-full mix-blend-multiply group-data-[playing]:visible"
       />
     </span>
   );
