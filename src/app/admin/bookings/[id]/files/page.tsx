@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { BookingActions } from "@/app/admin/booking-actions";
 import { BookingFiles } from "@/components/booking-files";
 import { FileUploader } from "@/components/file-uploader";
 import { getSessionUser, isStaff } from "@/lib/auth";
@@ -68,6 +69,14 @@ async function Files({
         <p className="text-sm text-bark">
           {formatWhen(b, publicEnv.studioTimezone)}
         </p>
+        <div className="mt-3">
+          <BookingActions
+            detail={detail}
+            viewerId={user.id}
+            isAdmin={user.role === "admin"}
+            canDelete={false}
+          />
+        </div>
       </div>
       {notice && (
         <p

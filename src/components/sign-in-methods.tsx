@@ -4,7 +4,6 @@ import type { UserIdentity } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { syncContactFromLogin } from "@/app/account/actions";
-import { formatPhone, normalizePhone } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/client";
 
 const input =
@@ -16,10 +15,9 @@ const errorText = "text-sm text-red-700";
 
 interface Props {
   email: string | null;
-  phone: string | null;
 }
 
-type Editing = "email" | "phone" | null;
+type Editing = "email" | null;
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === "object" && error && "code" in error
@@ -28,15 +26,15 @@ function errorCode(error: unknown): string | undefined {
 }
 
 /**
- * The ways this account can sign in: email or phone (each confirmed with a
- * one-time code), and Google. Passkeys are managed in their own section.
+ * The ways this account can sign in: an emailed one-time code, and
+ * Google. Passkeys are managed in their own section.
  */
-export function SignInMethods({ email, phone }: Props) {
+export function SignInMethods({ email }: Props) {
   const router = useRouter();
   const [identities, setIdentities] = useState<UserIdentity[] | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [value, setValue] = useState("");
-  const [pending, setPending] = useState<string | null>(null); // address/number a code was sent to
+  const [pending, setPending] = useState<string | null>(null); // address a code was sent to
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,48 +65,23 @@ export function SignInMethods({ email, phone }: Props) {
     setError(null);
     const supabase = createClient();
     setBusy(true);
-    if (editing === "email") {
-      const address = value.trim().toLowerCase();
-      const { error } = await supabase.auth.updateUser(
-        { email: address },
-        {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/account?signin=email")}`,
-        },
+    const address = value.trim().toLowerCase();
+    const { error } = await supabase.auth.updateUser(
+      { email: address },
+      {
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/account?signin=email")}`,
+      },
+    );
+    setBusy(false);
+    if (error) {
+      setError(
+        errorCode(error) === "email_exists"
+          ? "That email already belongs to another account."
+          : "We couldn't send a code to that address. Check it and try again.",
       );
-      setBusy(false);
-      if (error) {
-        setError(
-          errorCode(error) === "email_exists"
-            ? "That email already belongs to another account."
-            : "We couldn't send a code to that address. Check it and try again.",
-        );
-        return;
-      }
-      setPending(address);
-    } else {
-      const number = normalizePhone(value);
-      if (!number) {
-        setBusy(false);
-        setError(
-          "Enter a mobile number, like (555) 123-4567, or +44… for other countries.",
-        );
-        return;
-      }
-      const { error } = await supabase.auth.updateUser({ phone: number });
-      setBusy(false);
-      if (error) {
-        const c = errorCode(error);
-        setError(
-          c === "phone_exists"
-            ? "That number already belongs to another account."
-            : c === "phone_provider_disabled" || c === "sms_send_failed"
-              ? "We can't send texts right now. Try again later."
-              : "We couldn't text that number. Check it and try again.",
-        );
-        return;
-      }
-      setPending(number);
+      return;
     }
+    setPending(address);
   }
 
   async function verify(e: FormEvent) {
@@ -116,19 +89,11 @@ export function SignInMethods({ email, phone }: Props) {
     if (!pending) return;
     setBusy(true);
     setError(null);
-    const supabase = createClient();
-    const { error } =
-      editing === "email"
-        ? await supabase.auth.verifyOtp({
-            email: pending,
-            token: code.trim(),
-            type: "email_change",
-          })
-        : await supabase.auth.verifyOtp({
-            phone: pending,
-            token: code.trim(),
-            type: "phone_change",
-          });
+    const { error } = await createClient().auth.verifyOtp({
+      email: pending,
+      token: code.trim(),
+      type: "email_change",
+    });
     if (error) {
       setBusy(false);
       setError("That code didn't work. Check it, or send a new one.");
@@ -137,7 +102,7 @@ export function SignInMethods({ email, phone }: Props) {
     await syncContactFromLogin();
     setBusy(false);
     setEditing(null);
-    setNotice(editing === "email" ? "Email updated." : "Phone number updated.");
+    setNotice("Email updated.");
     router.refresh();
   }
 
@@ -170,7 +135,7 @@ export function SignInMethods({ email, phone }: Props) {
     if (error) {
       setError(
         errorCode(error) === "single_identity_not_deletable"
-          ? "Google is your only way to sign in. Add an email or phone number first."
+          ? "Google is your only way to sign in. Add an email first."
           : "Couldn't disconnect Google. Try again.",
       );
       return;
@@ -187,16 +152,13 @@ export function SignInMethods({ email, phone }: Props) {
   return (
     <div className="space-y-3">
       <ul className="divide-y divide-edge rounded-lg border border-edge">
-        {(["email", "phone"] as const).map((kind) => {
-          const current =
-            kind === "email" ? email : phone ? formatPhone(phone) : null;
+        {(["email"] as const).map((kind) => {
+          const current = email;
           return (
             <li key={kind} className="space-y-3 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-ink">
-                    {kind === "email" ? "Email code" : "Text message code"}
-                  </p>
+                  <p className="text-ink">Email code</p>
                   <p className="text-bark">{current ?? "Not added"}</p>
                 </div>
                 {editing !== kind && (
@@ -205,11 +167,7 @@ export function SignInMethods({ email, phone }: Props) {
                     className={smallButton}
                     onClick={() => start(kind)}
                   >
-                    {current
-                      ? "Change"
-                      : kind === "email"
-                        ? "Add email"
-                        : "Add phone"}
+                    {current ? "Change" : "Add email"}
                   </button>
                 )}
               </div>
@@ -220,11 +178,8 @@ export function SignInMethods({ email, phone }: Props) {
                     <label className="block space-y-1 text-ink/85">
                       <span>
                         Enter the code we sent to{" "}
-                        <span className="font-medium text-ink">
-                          {kind === "email" ? pending : formatPhone(pending)}
-                        </span>
-                        {kind === "email" &&
-                          " (or open the link in that email)"}
+                        <span className="font-medium text-ink">{pending}</span>
+                        {" (or open the link in that email)"}
                       </span>
                       <input
                         inputMode="numeric"
@@ -259,19 +214,13 @@ export function SignInMethods({ email, phone }: Props) {
                 ) : (
                   <form onSubmit={sendCode} className="space-y-2">
                     <input
-                      type={kind === "email" ? "email" : "tel"}
+                      type="email"
                       required
-                      autoComplete={kind === "email" ? "email" : "tel"}
-                      placeholder={
-                        kind === "email" ? "you@example.com" : "(555) 123-4567"
-                      }
+                      autoComplete="email"
+                      placeholder="you@example.com"
                       value={value}
                       onChange={(e) => setValue(e.target.value)}
-                      aria-label={
-                        kind === "email"
-                          ? "New email address"
-                          : "New mobile number"
-                      }
+                      aria-label="New email address"
                       className={input}
                     />
                     <div className="flex flex-wrap items-center gap-4">
@@ -280,11 +229,7 @@ export function SignInMethods({ email, phone }: Props) {
                         disabled={busy}
                         className={smallButton}
                       >
-                        {busy
-                          ? "Sending…"
-                          : kind === "email"
-                            ? "Email me a code"
-                            : "Text me a code"}
+                        {busy ? "Sending…" : "Email me a code"}
                       </button>
                       <button
                         type="button"

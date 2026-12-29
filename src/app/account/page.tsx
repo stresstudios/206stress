@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { CalendarConnections, CalendarNotice } from "@/components/calendar-connections";
+import {
+  CalendarConnections,
+  CalendarNotice,
+} from "@/components/calendar-connections";
 import { PasskeyManager } from "@/components/passkey-manager";
 import { ProfileForm } from "@/components/profile-form";
 import { SignInMethods } from "@/components/sign-in-methods";
@@ -26,14 +29,19 @@ const AUTH_ERRORS: Record<string, string> = {
     "Connecting Google to an existing account isn't switched on yet. Please contact the studio.",
 };
 
-async function Account({ searchParams }: { searchParams: PageProps<"/account">["searchParams"] }) {
+async function Account({
+  searchParams,
+}: {
+  searchParams: PageProps<"/account">["searchParams"];
+}) {
   const [profile, user, params] = await Promise.all([
     loadAccountProfile(),
     getSessionUser(),
     searchParams,
   ]);
   if (!profile || !user) redirect("/login?next=/account");
-  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const one = (v: string | string[] | undefined) =>
+    Array.isArray(v) ? v[0] : v;
   const signin = one(params.signin);
   const authError = one(params.auth_error);
 
@@ -48,7 +56,8 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
       <section id="sign-in" className="space-y-3">
         <h2 className="font-medium text-ink">Sign-in methods</h2>
         <p className="text-sm text-bark">
-          Any of these gets you into your account. Add more than one so you&apos;re never locked out.
+          Any of these gets you into your account. Add more than one so
+          you&apos;re never locked out.
         </p>
         {signin && SIGNIN_MESSAGES[signin] && (
           <p role="status" className="text-sm text-leaf">
@@ -60,7 +69,7 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
             {AUTH_ERRORS[authError] ?? "That didn't work. Please try again."}
           </p>
         )}
-        <SignInMethods email={profile.loginEmail} phone={profile.loginPhone} />
+        <SignInMethods email={profile.loginEmail} />
       </section>
 
       <section className="space-y-3">
@@ -78,7 +87,10 @@ async function Account({ searchParams }: { searchParams: PageProps<"/account">["
           My bookings
         </Link>
         <form action="/auth/signout" method="post">
-          <button type="submit" className="cursor-pointer text-bark underline hover:text-ink">
+          <button
+            type="submit"
+            className="cursor-pointer text-bark underline hover:text-ink"
+          >
             Sign out
           </button>
         </form>

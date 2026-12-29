@@ -104,7 +104,8 @@ const NOTICES: Record<string, string> = {
   paid_and_done:
     "Marked paid and done. The client's final files are unlocked and the finance channel has been told.",
   already_paid: "Someone already marked that booking paid.",
-  paid_undone: "No longer marked paid. The client's final files are locked again.",
+  paid_undone:
+    "No longer marked paid. The client's final files are locked again.",
   reopened: "Booking reopened.",
   booking_cancelled:
     "Booking cancelled. The time is free again, it's off the calendars, and the team was alerted. Refund anything owed in Square.",
@@ -226,6 +227,7 @@ async function Admin({
     cancelledRes,
     allServicesRes,
     addonsRes,
+    finishedRequestsRes,
   ] = await Promise.all([
     // The team only. Customers appear on this page only through their bookings.
     admin
@@ -302,6 +304,16 @@ async function Admin({
       .eq("is_active", true)
       .order("sort_order"),
     admin.from("service_addons").select("*").order("sort_order"),
+    // Requests (mixing, mastering...) have no session date, so finished or
+    // cancelled ones would otherwise drop off this page entirely.
+    admin
+      .from("bookings")
+      .select("*")
+      .in("status", ["completed", "cancelled"])
+      .is("starts_at", null)
+      .gte("updated_at", monthAgo.toISOString())
+      .order("updated_at", { ascending: false })
+      .limit(100),
   ]);
   const slotServices = (servicesRes.data ?? []) as Service[];
   const hourlyServices = slotServices.filter((s) => s.pricing === "hourly");
@@ -335,6 +347,7 @@ async function Admin({
   const past = await loadBookingDetails(admin, [
     ...((cancelledRes.data ?? []) as Booking[]),
     ...((pastRes.data ?? []) as Booking[]),
+    ...((finishedRequestsRes.data ?? []) as Booking[]),
   ]);
   // Paid bookings are cancelled, not deleted, so payment records are kept.
   const canDelete = (b: Booking) => isAdmin && b.amount_paid_cents === 0;
@@ -767,7 +780,9 @@ async function Admin({
                     </td>
                     <td className="px-4 py-2 whitespace-nowrap">
                       {b.booking.pay_in_person
-                        ? "Cash, in person"
+                        ? b.booking.paid_in_person_at
+                          ? "Paid at the studio"
+                          : "Cash, not paid yet"
                         : `${formatMoney(b.booking.amount_paid_cents, b.booking.currency)} / ${formatMoney(b.booking.total_cents, b.booking.currency)}`}
                     </td>
                     <td className="px-4 py-2">
@@ -789,7 +804,8 @@ async function Admin({
           Past and cancelled sessions
         </h2>
         <p className="text-sm text-bark">
-          The last 30 days. Mark finished sessions as done.
+          The last 30 days, including finished requests like mixing and
+          mastering. Mark finished sessions as done, and cash bookings as paid.
         </p>
         {past.length === 0 ? (
           <p className="text-sm text-bark">Nothing in the last 30 days.</p>
@@ -817,7 +833,9 @@ async function Admin({
                     <td className="px-4 py-2">{b.customerName}</td>
                     <td className="px-4 py-2 whitespace-nowrap">
                       {b.booking.pay_in_person
-                        ? "Cash, in person"
+                        ? b.booking.paid_in_person_at
+                          ? "Paid at the studio"
+                          : "Cash, not paid yet"
                         : `${formatMoney(b.booking.amount_paid_cents, b.booking.currency)} / ${formatMoney(b.booking.total_cents, b.booking.currency)}`}
                     </td>
                     <td className="px-4 py-2">

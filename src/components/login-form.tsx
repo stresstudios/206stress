@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { formatPhone, normalizePhone } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/client";
 
 const button =
@@ -13,10 +12,8 @@ const secondary = `${button} border border-leaf text-leaf hover:bg-moss`;
 const input =
   "w-full rounded-md border border-edge bg-field px-3 py-2 text-sm text-ink outline-none focus:border-leaf";
 const errorText = "text-sm text-red-700";
-const tab = "flex-1 cursor-pointer rounded-md px-3 py-1.5 text-sm";
 
 type Busy = "passkey" | "google" | "send" | "verify" | null;
-type Method = "email" | "phone";
 
 const LINK_ERRORS: Record<string, string> = {
   link_invalid:
@@ -54,8 +51,8 @@ function GoogleMark() {
 }
 
 /**
- * Four ways in: a passkey saved on this device, Google, or a one-time code
- * sent by email or text. Anyone who signs in without a passkey lands on
+ * Three ways in: a passkey saved on this device, Google, or a one-time
+ * code sent by email. Anyone who signs in without a passkey lands on
  * account setup, where they can create one for next time.
  */
 export function LoginForm() {
@@ -74,9 +71,8 @@ export function LoginForm() {
       ? (LINK_ERRORS[linkError] ?? "Sign-in didn't complete. Please try again.")
       : null,
   );
-  const [method, setMethod] = useState<Method>("email");
-  const [value, setValue] = useState(""); // email or phone as typed
-  const [sentTo, setSentTo] = useState<string | null>(null); // email, or E.164 phone
+  const [value, setValue] = useState(""); // email as typed
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
 
@@ -125,8 +121,7 @@ export function LoginForm() {
     // On success the browser is on its way to Google.
   }
 
-  function switchMethod(m: Method) {
-    setMethod(m);
+  function startOver() {
     setValue("");
     setSentTo(null);
     setCode("");
@@ -136,48 +131,22 @@ export function LoginForm() {
   async function sendCode(e?: FormEvent) {
     e?.preventDefault();
     setCodeError(null);
-    const supabase = createClient();
-    if (method === "email") {
-      const email = (sentTo ?? value).trim().toLowerCase();
-      setBusy("send");
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: callback() },
-      });
-      setBusy(null);
-      if (error) {
-        setCodeError(
-          error.status === 429
-            ? "Too many codes requested. Wait a minute and try again."
-            : "We couldn't send a code to that address. Check it and try again.",
-        );
-        return;
-      }
-      setSentTo(email);
-    } else {
-      const phone = normalizePhone(sentTo ?? value);
-      if (!phone) {
-        setCodeError(
-          "Enter a mobile number, like (555) 123-4567, or +44… for other countries.",
-        );
-        return;
-      }
-      setBusy("send");
-      const { error } = await supabase.auth.signInWithOtp({ phone });
-      setBusy(null);
-      if (error) {
-        const c = errorCode(error);
-        setCodeError(
-          c === "phone_provider_disabled" || c === "sms_send_failed"
-            ? "We can't send texts right now. Use email or Google instead."
-            : c === "over_sms_send_rate_limit" || error.status === 429
-              ? "Too many codes requested. Wait a minute and try again."
-              : "We couldn't text that number. Check it and try again.",
-        );
-        return;
-      }
-      setSentTo(phone);
+    const email = (sentTo ?? value).trim().toLowerCase();
+    setBusy("send");
+    const { error } = await createClient().auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: callback() },
+    });
+    setBusy(null);
+    if (error) {
+      setCodeError(
+        error.status === 429
+          ? "Too many codes requested. Wait a minute and try again."
+          : "We couldn't send a code to that address. Check it and try again.",
+      );
+      return;
     }
+    setSentTo(email);
     setCode("");
   }
 
@@ -186,12 +155,11 @@ export function LoginForm() {
     if (!sentTo) return;
     setBusy("verify");
     setCodeError(null);
-    const supabase = createClient();
-    const token = code.trim();
-    const { error } =
-      method === "email"
-        ? await supabase.auth.verifyOtp({ email: sentTo, token, type: "email" })
-        : await supabase.auth.verifyOtp({ phone: sentTo, token, type: "sms" });
+    const { error } = await createClient().auth.verifyOtp({
+      email: sentTo,
+      token: code.trim(),
+      type: "email",
+    });
     if (error) {
       setBusy(null);
       setCodeError("That code didn't work. Check it, or send a new one.");
@@ -243,39 +211,16 @@ export function LoginForm() {
           </p>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Where to send the code"
-          className="flex gap-1 rounded-lg bg-moss p-1"
-        >
-          {(["email", "phone"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={method === m}
-              onClick={() => switchMethod(m)}
-              className={`${tab} ${method === m ? "bg-white font-medium text-ink shadow-sm" : "text-bark hover:text-ink"}`}
-            >
-              {m === "email" ? "Email" : "Phone"}
-            </button>
-          ))}
-        </div>
-
         {sentTo ? (
           <form onSubmit={verifyCode} className="space-y-3">
             <label className="block space-y-1 text-sm text-ink/85">
               <span>
                 Enter the code we sent to{" "}
-                <span className="font-medium text-ink">
-                  {method === "email" ? sentTo : formatPhone(sentTo)}
+                <span className="font-medium text-ink">{sentTo}</span>
+                <span className="text-bark">
+                  {" "}
+                  (or open the link in that email on this device)
                 </span>
-                {method === "email" && (
-                  <span className="text-bark">
-                    {" "}
-                    (or open the link in that email on this device)
-                  </span>
-                )}
               </span>
               <input
                 inputMode="numeric"
@@ -311,26 +256,22 @@ export function LoginForm() {
               </button>
               <button
                 type="button"
-                onClick={() => switchMethod(method)}
+                onClick={startOver}
                 className="cursor-pointer underline hover:text-ink"
               >
-                {method === "email"
-                  ? "Use a different email"
-                  : "Use a different number"}
+                Use a different email
               </button>
             </p>
           </form>
         ) : (
           <form onSubmit={sendCode} className="space-y-3">
             <label className="block space-y-1 text-sm text-ink/85">
-              <span>{method === "email" ? "Email" : "Mobile number"}</span>
+              <span>Email</span>
               <input
-                type={method === "email" ? "email" : "tel"}
+                type="email"
                 required
-                autoComplete={method === "email" ? "email" : "tel"}
-                placeholder={
-                  method === "email" ? "you@example.com" : "(555) 123-4567"
-                }
+                autoComplete="email"
+                placeholder="you@example.com"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 className={input}
@@ -346,17 +287,8 @@ export function LoginForm() {
               disabled={busy !== null}
               className={secondary}
             >
-              {busy === "send"
-                ? "Sending…"
-                : method === "email"
-                  ? "Email me a code"
-                  : "Text me a code"}
+              {busy === "send" ? "Sending…" : "Email me a code"}
             </button>
-            {method === "phone" && (
-              <p className="text-xs text-bark">
-                Message and data rates may apply.
-              </p>
-            )}
           </form>
         )}
       </section>
