@@ -199,6 +199,18 @@ On `/admin`, each booking has buttons for the team:
   paid is never changed, and paid-in-full bookings can't be edited. Quotes
   still waiting for a price use the quote form under "Balances due".
 
+### Cash bookings
+
+Admins can add a session for a client paying cash under "Add a cash
+booking" on `/admin`. The client must already have an active account (found
+by email or phone). Nothing is charged or owed on the site; the booking is
+marked "Paid in person" everywhere and exists so the team gets the Discord
+alert and calendar events, and the client gets the confirmation email
+(optional) and the day-before reminder. The person running it is the one
+picked, or the least busy free person on that service's team; their Google
+Calendar and existing sessions are checked first. The 2-hour notice for
+online bookings doesn't apply.
+
 ### Who gets the work
 
 - **Sessions** go to one person. A time is offered when anyone ticked for

@@ -10,7 +10,10 @@ function required(name: string, value: string | undefined): string {
 // NEXT_PUBLIC_* values must be referenced statically to be inlined client-side.
 export const publicEnv = {
   get supabaseUrl() {
-    return required("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL);
+    return required(
+      "NEXT_PUBLIC_SUPABASE_URL",
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    );
   },
   get supabaseKey() {
     return required(
@@ -25,10 +28,15 @@ export const publicEnv = {
     );
   },
   get squareLocationId() {
-    return required("NEXT_PUBLIC_SQUARE_LOCATION_ID", process.env.NEXT_PUBLIC_SQUARE_LOCATION_ID);
+    return required(
+      "NEXT_PUBLIC_SQUARE_LOCATION_ID",
+      process.env.NEXT_PUBLIC_SQUARE_LOCATION_ID,
+    );
   },
   get squareEnvironment(): "sandbox" | "production" {
-    return process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT === "production" ? "production" : "sandbox";
+    return process.env.NEXT_PUBLIC_SQUARE_ENVIRONMENT === "production"
+      ? "production"
+      : "sandbox";
   },
   get studioTimezone() {
     return process.env.NEXT_PUBLIC_STUDIO_TIMEZONE || "America/Los_Angeles";
@@ -37,7 +45,8 @@ export const publicEnv = {
 
 /** Shown as the location on sessions added to clients' calendars. */
 export const studioAddress = () =>
-  process.env.STUDIO_ADDRESS || "Stress Studios, 918 S Horton St STE 809, Seattle, WA";
+  process.env.STUDIO_ADDRESS ||
+  "Stress Studios, 918 S Horton St STE 809, Seattle, WA";
 
 /**
  * Square settings for the card form, or null when online payment isn't fully
@@ -59,7 +68,11 @@ export function squareConfig(): {
   ) {
     return null;
   }
-  return { applicationId, locationId, environment: publicEnv.squareEnvironment };
+  return {
+    applicationId,
+    locationId,
+    environment: publicEnv.squareEnvironment,
+  };
 }
 
 export const serverEnv = {
@@ -67,7 +80,10 @@ export const serverEnv = {
     return required("APP_URL", process.env.APP_URL).replace(/\/$/, "");
   },
   get supabaseServiceRoleKey() {
-    return required("SUPABASE_SERVICE_ROLE_KEY", process.env.SUPABASE_SERVICE_ROLE_KEY);
+    return required(
+      "SUPABASE_SERVICE_ROLE_KEY",
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+    );
   },
   /** 32 random bytes, base64. Encrypts Google tokens and signs OAuth state. */
   get tokenEncryptionKey() {
@@ -83,11 +99,17 @@ export const serverEnv = {
     return required("SQUARE_ACCESS_TOKEN", process.env.SQUARE_ACCESS_TOKEN);
   },
   get squareWebhookSignatureKey() {
-    return required("SQUARE_WEBHOOK_SIGNATURE_KEY", process.env.SQUARE_WEBHOOK_SIGNATURE_KEY);
+    return required(
+      "SQUARE_WEBHOOK_SIGNATURE_KEY",
+      process.env.SQUARE_WEBHOOK_SIGNATURE_KEY,
+    );
   },
   /** Must match the notification URL registered in Square byte for byte. */
   get squareWebhookUrl() {
-    return process.env.SQUARE_WEBHOOK_URL || `${serverEnv.appUrl}/api/webhooks/square`;
+    return (
+      process.env.SQUARE_WEBHOOK_URL ||
+      `${serverEnv.appUrl}/api/webhooks/square`
+    );
   },
   get squareApiVersion() {
     return process.env.SQUARE_API_VERSION || "2025-01-23";
@@ -114,7 +136,9 @@ export const serverEnv = {
   lark: {
     /** https://open.larksuite.com for Lark, https://open.feishu.cn for Feishu. */
     get baseUrl() {
-      return (process.env.LARK_BASE_URL || "https://open.larksuite.com").replace(/\/$/, "");
+      return (
+        process.env.LARK_BASE_URL || "https://open.larksuite.com"
+      ).replace(/\/$/, "");
     },
     get appId() {
       return process.env.LARK_APP_ID;

@@ -1,6 +1,9 @@
 import type { CalendarConnection } from "../types";
 
-type Conn = Pick<CalendarConnection, "user_id" | "check_conflicts" | "is_active">;
+type Conn = Pick<
+  CalendarConnection,
+  "user_id" | "check_conflicts" | "is_active"
+>;
 
 /**
  * The calendars to read busy times from, or null when someone required isn't
@@ -8,7 +11,10 @@ type Conn = Pick<CalendarConnection, "user_id" | "check_conflicts" | "is_active"
  * bookings, and every such calendar must be working: a broken one could be
  * hiding a conflict, so it fails closed until it's reconnected.
  */
-export function conflictCalendarsFor<T extends Conn>(staffIds: string[], conns: T[]): T[] | null {
+export function conflictCalendarsFor<T extends Conn>(
+  staffIds: string[],
+  conns: T[],
+): T[] | null {
   const chosen: T[] = [];
   for (const id of staffIds) {
     const mine = conns.filter((c) => c.user_id === id && c.check_conflicts);

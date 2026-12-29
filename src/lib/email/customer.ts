@@ -6,7 +6,13 @@ import { formatWhen } from "../time";
 import { emailConfigured, sendEmail } from "./send";
 import type { Email, EmailBooking } from "./templates";
 
-export type CustomerEmailKind = "confirmed" | "receipt" | "quote" | "balance_request" | "reminder" | "cancelled";
+export type CustomerEmailKind =
+  | "confirmed"
+  | "receipt"
+  | "quote"
+  | "balance_request"
+  | "reminder"
+  | "cancelled";
 
 export function toEmailBooking(d: BookingDetail): EmailBooking {
   const b = d.booking;
@@ -18,6 +24,7 @@ export function toEmailBooking(d: BookingDetail): EmailBooking {
     paidCents: b.amount_paid_cents,
     currency: b.currency,
     quoteRequired: b.quote_required,
+    payInPerson: b.pay_in_person,
     payUrl: `${serverEnv.appUrl}/pay/${b.id}`,
     bookingsUrl: `${serverEnv.appUrl}/dashboard`,
   };
@@ -43,13 +50,20 @@ export async function emailCustomer(
 
   const { data: claimed, error } = await admin
     .from("notification_log")
-    .upsert({ ...key, recipient: to }, { onConflict: "booking_id,kind,dedupe_key", ignoreDuplicates: true })
+    .upsert(
+      { ...key, recipient: to },
+      { onConflict: "booking_id,kind,dedupe_key", ignoreDuplicates: true },
+    )
     .select("kind");
   if (error) throw new Error(error.message);
   if (!claimed?.length) return false;
 
   try {
-    return await sendEmail(to, build(toEmailBooking(detail)), `${bookingId}:${kind}:${dedupeKey}`);
+    return await sendEmail(
+      to,
+      build(toEmailBooking(detail)),
+      `${bookingId}:${kind}:${dedupeKey}`,
+    );
   } catch (err) {
     await admin
       .from("notification_log")

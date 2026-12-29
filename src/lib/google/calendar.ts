@@ -26,24 +26,31 @@ export async function getAccessToken(
   admin: SupabaseClient,
   conn: CalendarConnection,
 ): Promise<string> {
-  const expiresAt = conn.access_token_expires_at ? Date.parse(conn.access_token_expires_at) : 0;
+  const expiresAt = conn.access_token_expires_at
+    ? Date.parse(conn.access_token_expires_at)
+    : 0;
   if (conn.access_token_enc && expiresAt - Date.now() > 60_000) {
     return decryptSecret(conn.access_token_enc);
   }
 
   try {
-    const tokens = await refreshAccessToken(decryptSecret(conn.refresh_token_enc));
+    const tokens = await refreshAccessToken(
+      decryptSecret(conn.refresh_token_enc),
+    );
     await admin
       .from("calendar_connections")
       .update({
         access_token_enc: encryptSecret(tokens.access_token),
-        access_token_expires_at: new Date(Date.now() + tokens.expires_in * 1000).toISOString(),
+        access_token_expires_at: new Date(
+          Date.now() + tokens.expires_in * 1000,
+        ).toISOString(),
         last_error: null,
       })
       .eq("id", conn.id);
     return tokens.access_token;
   } catch (err) {
-    const revoked = err instanceof GoogleAuthError && err.code === "invalid_grant";
+    const revoked =
+      err instanceof GoogleAuthError && err.code === "invalid_grant";
     await admin
       .from("calendar_connections")
       .update({
@@ -53,7 +60,9 @@ export async function getAccessToken(
       .eq("id", conn.id);
     throw new CalendarUnavailableError(
       conn.user_id,
-      revoked ? "Google access was revoked; calendar must be re-linked" : "Token refresh failed",
+      revoked
+        ? "Google access was revoked; calendar must be re-linked"
+        : "Token refresh failed",
     );
   }
 }
@@ -68,7 +77,10 @@ export async function fetchBusy(
   const token = await getAccessToken(admin, conn);
   const res = await fetch(`${API}/freeBusy`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
     body: JSON.stringify({
       timeMin: from.toISOString(),
       timeMax: to.toISOString(),
@@ -77,7 +89,10 @@ export async function fetchBusy(
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new CalendarUnavailableError(conn.user_id, `Google freeBusy returned ${res.status}`);
+    throw new CalendarUnavailableError(
+      conn.user_id,
+      `Google freeBusy returned ${res.status}`,
+    );
   }
 
   const json = (await res.json()) as {
@@ -134,7 +149,10 @@ export async function createSessionEvent(
   const id = sessionEventId(ev.bookingId, conn.user_id);
   const res = await fetch(`${API}/calendars/primary/events`, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
     body: JSON.stringify({
       id,
       summary: ev.summary,

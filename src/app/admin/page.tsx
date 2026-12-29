@@ -27,6 +27,7 @@ import { calendarReady } from "@/lib/availability/calendars";
 import { formatPhone } from "@/lib/phone";
 import {
   addTeamMember,
+  createManualBooking,
   markBalancePaid,
   requestBalance,
   setQuotedPrice,
@@ -103,6 +104,20 @@ const NOTICES: Record<string, string> = {
   booking_deleted: "Booking deleted.",
   delete_paid:
     "Paid bookings can't be deleted, so payment records are kept. Cancel it instead.",
+  manual_added:
+    "Cash booking added. It's on the team's calendar, the team was alerted, and the client gets the usual confirmation and reminder.",
+  manual_no_account:
+    "No account found with that email or phone. The client needs to sign up on the site first.",
+  manual_inactive:
+    "That client's account isn't active, so they can't be booked.",
+  manual_invalid:
+    "Check the booking details: service, date and start time are all needed.",
+  manual_hours: "Enter how many hours the session runs.",
+  manual_past: "That time has already passed. Pick a time in the future.",
+  manual_no_team:
+    "Nobody is set to run that service yet. Tick someone under Who runs each session.",
+  manual_busy:
+    "Nobody who can run it is free then. They have a session or something on their Google Calendar.",
   status_stale:
     "That booking changed in the meantime. Check its status and try again.",
 };
@@ -573,6 +588,123 @@ async function Admin({
           </ul>
         )}
       </section>
+      {isAdmin && (
+        <section id="manual" className="space-y-3">
+          <h2 className="font-medium text-ink">Add a cash booking</h2>
+          <p className="text-sm text-bark">
+            For clients paying in person. Nothing is charged or owed on the
+            site: the booking is there for the team alert, calendars, and the
+            client&apos;s confirmation and reminder. The client needs an active
+            account on the site.
+          </p>
+          <form
+            action={createManualBooking}
+            className="grid gap-3 rounded-lg border border-edge p-4 text-sm sm:grid-cols-2"
+          >
+            <label className="space-y-1">
+              <span className="block text-bark">
+                Client&apos;s email or phone
+              </span>
+              <input
+                name="who"
+                required
+                maxLength={200}
+                className={`${input} w-full`}
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-bark">Service</span>
+              <select name="serviceId" required className={`${input} w-full`}>
+                {slotServices.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                    {s.pricing === "hourly"
+                      ? " (hourly)"
+                      : ` (${s.duration_minutes} min)`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-bark">Date</span>
+              <input
+                type="date"
+                name="date"
+                required
+                className={`${input} w-full`}
+              />
+            </label>
+            <div className="flex gap-3">
+              <label className="flex-1 space-y-1">
+                <span className="block text-bark">Start time</span>
+                <input
+                  type="time"
+                  name="time"
+                  required
+                  step={300}
+                  className={`${input} w-full`}
+                />
+              </label>
+              <label className="w-24 space-y-1">
+                <span className="block text-bark">Hours</span>
+                <input
+                  type="number"
+                  name="hours"
+                  min={1}
+                  max={24}
+                  step={1}
+                  placeholder="Hourly"
+                  className={`${input} w-full`}
+                />
+              </label>
+            </div>
+            <label className="space-y-1">
+              <span className="block text-bark">Who runs it</span>
+              <select
+                name="staffId"
+                defaultValue=""
+                className={`${input} w-full`}
+              >
+                <option value="">Whoever is free (least busy)</option>
+                {profiles
+                  .filter((p) => p.is_active)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.full_name || p.email}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-bark">Notes (optional)</span>
+              <input
+                name="notes"
+                maxLength={2000}
+                className={`${input} w-full`}
+              />
+            </label>
+            <p className="text-bark sm:col-span-2">
+              Times are studio time ({tz.replace("_", " ")}). Hours are only
+              needed for hourly services.
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+              <label className="flex items-center gap-2 text-ink/85">
+                <input
+                  type="checkbox"
+                  name="emailClient"
+                  defaultChecked
+                  className="accent-forest"
+                />
+                Email the client a confirmation
+              </label>
+              <button type="submit" className={smallButton}>
+                Add booking
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
       <section className="space-y-3">
         <h2 className="font-medium text-ink">Upcoming bookings</h2>
         {bookings.length === 0 ? (
@@ -612,11 +744,9 @@ async function Admin({
                       )}
                     </td>
                     <td className="px-4 py-2 whitespace-nowrap">
-                      {formatMoney(
-                        b.booking.amount_paid_cents,
-                        b.booking.currency,
-                      )}{" "}
-                      / {formatMoney(b.booking.total_cents, b.booking.currency)}
+                      {b.booking.pay_in_person
+                        ? "Cash, in person"
+                        : `${formatMoney(b.booking.amount_paid_cents, b.booking.currency)} / ${formatMoney(b.booking.total_cents, b.booking.currency)}`}
                     </td>
                     <td className="px-4 py-2">
                       {b.booking.status === "confirmed"
@@ -664,11 +794,9 @@ async function Admin({
                     <td className="px-4 py-2">{serviceLabel(b)}</td>
                     <td className="px-4 py-2">{b.customerName}</td>
                     <td className="px-4 py-2 whitespace-nowrap">
-                      {formatMoney(
-                        b.booking.amount_paid_cents,
-                        b.booking.currency,
-                      )}{" "}
-                      / {formatMoney(b.booking.total_cents, b.booking.currency)}
+                      {b.booking.pay_in_person
+                        ? "Cash, in person"
+                        : `${formatMoney(b.booking.amount_paid_cents, b.booking.currency)} / ${formatMoney(b.booking.total_cents, b.booking.currency)}`}
                     </td>
                     <td className="px-4 py-2">
                       {b.booking.status === "confirmed"

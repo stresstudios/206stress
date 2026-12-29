@@ -40,6 +40,7 @@ const emailBooking = (over: Partial<EmailBooking> = {}): EmailBooking => ({
   paidCents: 3_000,
   currency: "USD",
   quoteRequired: false,
+  payInPerson: false,
   payUrl: "https://studio.test/pay/abc",
   bookingsUrl: "https://studio.test/dashboard",
   ...over,
@@ -112,6 +113,8 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   balance_requested_at: null,
   lark_record_id: null,
   claimed_by: null,
+    pay_in_person: false,
+    created_by: null,
   claimed_at: null,
   created_at: "2026-12-01T00:00:00Z",
   ...over,
@@ -240,5 +243,25 @@ describe("Square receipt line", () => {
     const d = detailFor({ total_cents: 100, quote_required: false });
     expect(orderLine(d, 100, false).variation).toBe("Paid in full");
     expect(orderLine(d, 50, true).variation).toBe("Balance");
+  });
+});
+
+describe("cash bookings paid in person", () => {
+  const cash = emailBooking({ when: "Tue, Jan 5 at 2:00 PM", totalCents: 0, paidCents: 0, payInPerson: true });
+
+  it("never asks the client to pay online", () => {
+    const confirmed = bookingConfirmedEmail(cash).text;
+    expect(confirmed).toContain("Payment is handled in person at the studio.");
+    expect(confirmed).not.toMatch(/\$0\.00|Paid in full|left to pay/);
+
+    const reminder = sessionReminderEmail(cash);
+    expect(reminder.text).toContain("Payment is handled in person at the studio.");
+    expect(reminder.html).not.toContain("/pay/");
+  });
+
+  it("says so in the client's bookings list", () => {
+    expect(paymentSummary({ ...booking(), pay_in_person: true, total_cents: 0, amount_paid_cents: 0 })).toBe(
+      "Paid in person at the studio",
+    );
   });
 });

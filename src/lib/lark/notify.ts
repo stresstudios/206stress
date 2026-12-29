@@ -3,15 +3,28 @@ import { serverEnv } from "../env";
 import { serviceLabel, type BookingDetail } from "../booking-detail";
 import { larkApi, larkAppConfigured, type LarkCard } from "./client";
 
-const md = (content: string) => ({ tag: "div", text: { tag: "lark_md", content } });
+const md = (content: string) => ({
+  tag: "div",
+  text: { tag: "lark_md", content },
+});
 
-export function card(template: string, title: string, lines: string[], link?: string): LarkCard {
+export function card(
+  template: string,
+  title: string,
+  lines: string[],
+  link?: string,
+): LarkCard {
   const elements: unknown[] = [md(lines.join("\n"))];
   if (link) {
     elements.push({
       tag: "action",
       actions: [
-        { tag: "button", text: { tag: "plain_text", content: "View receipt" }, url: link, type: "default" },
+        {
+          tag: "button",
+          text: { tag: "plain_text", content: "View receipt" },
+          url: link,
+          type: "default",
+        },
       ],
     });
   }
@@ -31,7 +44,9 @@ export function card(template: string, title: string, lines: string[], link?: st
  * Email (text), Service (text), Team (text), Start (date), End (date),
  * Status (text), Total (number), Paid (number), Balance (number).
  */
-export async function syncBookingToBase(d: BookingDetail): Promise<string | null> {
+export async function syncBookingToBase(
+  d: BookingDetail,
+): Promise<string | null> {
   const { bitableAppToken, bitableTableId } = serverEnv.lark;
   if (!larkAppConfigured() || !bitableAppToken || !bitableTableId) return null;
 
@@ -57,6 +72,10 @@ export async function syncBookingToBase(d: BookingDetail): Promise<string | null
     await larkApi("PUT", `${base}/${b.lark_record_id}`, { fields });
     return b.lark_record_id;
   }
-  const created = await larkApi<{ record: { record_id: string } }>("POST", base, { fields });
+  const created = await larkApi<{ record: { record_id: string } }>(
+    "POST",
+    base,
+    { fields },
+  );
   return created.record.record_id;
 }

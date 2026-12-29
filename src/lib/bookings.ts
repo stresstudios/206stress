@@ -198,6 +198,28 @@ export async function runPaymentSideEffects(
   await settle(bookingId, tasks);
 }
 
+/**
+ * After an admin adds a cash booking: the team alert, calendar events, the
+ * client's confirmation email (unless turned off) and the tracking sheet.
+ * Reminders come from the daily job like any other session.
+ */
+export async function runManualBookingSideEffects(
+  admin: SupabaseClient,
+  bookingId: string,
+  emailClient: boolean,
+): Promise<void> {
+  const detail = await loadBookingDetail(admin, bookingId);
+  if (!detail) return;
+  await settle(bookingId, [
+    notifyBookingConfirmed(detail),
+    addToCalendars(admin, detail),
+    ...(emailClient
+      ? [emailCustomer(admin, detail, "confirmed", bookingConfirmedEmail)]
+      : []),
+    syncToBase(admin, detail),
+  ]);
+}
+
 function syncToBase(
   admin: SupabaseClient,
   detail: BookingDetail,
@@ -296,7 +318,10 @@ export async function runStaffChangeSideEffects(
       );
       break;
     case "price":
-      tasks.push(notifyPriceChanged(detail, change.previousBalanceCents, change.by), syncToBase(admin, detail));
+      tasks.push(
+        notifyPriceChanged(detail, change.previousBalanceCents, change.by),
+        syncToBase(admin, detail),
+      );
       break;
     case "offered":
       tasks.push(notifySessionOffered(detail, change.by));
@@ -420,7 +445,8 @@ async function moveStaffCalendar(
     .eq("is_active", true);
   const results = await Promise.allSettled(
     ((conns ?? []) as CalendarConnection[]).map(async (conn) => {
-      if (conn.user_id === fromStaffId) return deleteSessionEvent(admin, conn, booking.id);
+      if (conn.user_id === fromStaffId)
+        return deleteSessionEvent(admin, conn, booking.id);
       if (!conn.add_sessions) return;
       const eventId = await createSessionEvent(admin, conn, ev);
       await admin
@@ -431,7 +457,8 @@ async function moveStaffCalendar(
     }),
   );
   for (const r of results) {
-    if (r.status === "rejected") console.error("[calendar move]", booking.id, r.reason);
+    if (r.status === "rejected")
+      console.error("[calendar move]", booking.id, r.reason);
   }
 }
 

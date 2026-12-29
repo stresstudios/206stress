@@ -46,9 +46,12 @@ export const isStaff = (u: SessionUser | null) =>
  *   const auth = await requireRole("employee", "admin");
  *   if (auth instanceof NextResponse) return auth;
  */
-export async function requireRole(...roles: UserRole[]): Promise<SessionUser | NextResponse> {
+export async function requireRole(
+  ...roles: UserRole[]
+): Promise<SessionUser | NextResponse> {
   const user = await getSessionUser();
-  if (!user) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+  if (!user)
+    return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   if (roles.length && !roles.includes(user.role)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }

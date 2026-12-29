@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publicEnv } from "../env";
-import { fetchBusy } from "../google/calendar";
+import { CalendarUnavailableError, fetchBusy } from "../google/calendar";
 import { maxHoursFor } from "../pricing";
 import { conflictCalendarsFor } from "./calendars";
 import { dateInTz, localDayBounds } from "../time";
@@ -61,9 +61,18 @@ export async function getAvailability(
   hours?: number,
   now: Date = new Date(),
 ): Promise<AvailabilityResult> {
-  const result = await getStaffedAvailability(admin, serviceId, date, hours, now);
+  const result = await getStaffedAvailability(
+    admin,
+    serviceId,
+    date,
+    hours,
+    now,
+  );
   // Who is free stays on the server.
-  return { ...result, slots: result.slots.map(({ start, end }) => ({ start, end })) };
+  return {
+    ...result,
+    slots: result.slots.map(({ start, end }) => ({ start, end })),
+  };
 }
 
 async function getStaffedAvailability(
@@ -82,7 +91,12 @@ async function getStaffedAvailability(
   });
 
   const [serviceRes, staffRes] = await Promise.all([
-    admin.from("services").select("*").eq("id", serviceId).eq("is_active", true).maybeSingle(),
+    admin
+      .from("services")
+      .select("*")
+      .eq("id", serviceId)
+      .eq("is_active", true)
+      .maybeSingle(),
     admin.from("service_staff").select("staff_id").eq("service_id", serviceId),
   ]);
   for (const r of [serviceRes, staffRes]) {
@@ -136,7 +150,11 @@ async function getStaffedAvailability(
     // One Freebusy call per connected account, in parallel, each with its own token.
     Promise.all(
       people.map(async (p) =>
-        (await Promise.all(p.calendars.map((c) => fetchBusy(admin, c, from, to)))).flat(),
+        (
+          await Promise.all(
+            p.calendars.map((c) => fetchBusy(admin, c, from, to)),
+          )
+        ).flat(),
       ),
     ),
     admin.rpc("get_staff_busy", {
@@ -159,7 +177,10 @@ async function getStaffedAvailability(
         ...calendarBusy[i],
         ...internalRows
           .filter((r) => r.staff_id === p.id)
-          .map((r) => ({ start: Date.parse(r.starts_at), end: Date.parse(r.ends_at) })),
+          .map((r) => ({
+            start: Date.parse(r.starts_at),
+            end: Date.parse(r.ends_at),
+          })),
       ],
     })),
     {
@@ -183,7 +204,10 @@ async function getStaffedAvailability(
 }
 
 /** Session length in minutes, or null if `hours` is outside what the service allows. */
-function sessionMinutes(service: Service, hours: number | undefined): number | null {
+function sessionMinutes(
+  service: Service,
+  hours: number | undefined,
+): number | null {
   if (service.pricing !== "hourly") return service.duration_minutes;
   if (!hours || !Number.isInteger(hours)) return null;
   if (hours < service.min_hours || hours > maxHoursFor(service)) return null;
@@ -201,6 +225,58 @@ export async function freeStaffAt(
   hours?: number,
 ): Promise<string[]> {
   const date = dateInTz(startsAt, publicEnv.studioTimezone);
-  const { slots } = await getStaffedAvailability(admin, serviceId, date, hours, new Date());
-  return slots.find((s) => Date.parse(s.start) === startsAt.getTime())?.staffIds ?? [];
+  const { slots } = await getStaffedAvailability(
+    admin,
+    serviceId,
+    date,
+    hours,
+    new Date(),
+  );
+  return (
+    slots.find((s) => Date.parse(s.start) === startsAt.getTime())?.staffIds ??
+    []
+  );
+}
+
+export type GoogleCheck = "free" | "busy" | "no_calendar" | "unavailable";
+
+/**
+ * Whether one team member's Google Calendars are clear from start to end,
+ * with padMs of breathing room either side. Used when someone is put on a
+ * session by hand (taking an offered session, an admin's cash booking).
+ * Sessions booked here are checked by the database, not by this.
+ */
+export async function googleCheck(
+  admin: SupabaseClient,
+  staffId: string,
+  start: number,
+  end: number,
+  padMs = 0,
+): Promise<GoogleCheck> {
+  const { data: conns, error } = await admin
+    .from("calendar_connections")
+    .select("*")
+    .eq("user_id", staffId)
+    .eq("check_conflicts", true);
+  if (error) throw new Error(error.message);
+  const calendars = conflictCalendarsFor(
+    [staffId],
+    (conns ?? []) as CalendarConnection[],
+  );
+  if (!calendars) return "no_calendar";
+  try {
+    const busy = (
+      await Promise.all(
+        calendars.map((c) =>
+          fetchBusy(admin, c, new Date(start - padMs), new Date(end + padMs)),
+        ),
+      )
+    ).flat();
+    return busy.some((b) => b.start < end + padMs && b.end > start - padMs)
+      ? "busy"
+      : "free";
+  } catch (err) {
+    if (err instanceof CalendarUnavailableError) return "unavailable";
+    throw err;
+  }
 }

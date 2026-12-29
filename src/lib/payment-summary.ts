@@ -3,7 +3,14 @@ import { balanceDueCents, type Booking } from "./types";
 
 type Fields = Pick<
   Booking,
-  "status" | "quote_required" | "quoted_at" | "total_cents" | "deposit_cents" | "amount_paid_cents" | "currency"
+  | "status"
+  | "pay_in_person"
+  | "quote_required"
+  | "quoted_at"
+  | "total_cents"
+  | "deposit_cents"
+  | "amount_paid_cents"
+  | "currency"
 >;
 
 /**
@@ -12,7 +19,9 @@ type Fields = Pick<
  */
 export function paymentSummary(b: Fields): string {
   const m = (c: number) => formatMoney(c, b.currency);
-  if (b.quote_required) return `${m(b.amount_paid_cents)} deposit paid · final price by quote`;
+  if (b.pay_in_person) return "Paid in person at the studio";
+  if (b.quote_required)
+    return `${m(b.amount_paid_cents)} deposit paid · final price by quote`;
   const left = balanceDueCents(b);
   const paid =
     b.amount_paid_cents === b.deposit_cents

@@ -1,7 +1,8 @@
 import "server-only";
 import { serverEnv } from "../env";
 
-export const FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy";
+export const FREEBUSY_SCOPE =
+  "https://www.googleapis.com/auth/calendar.freebusy";
 export const EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 
 /**
@@ -15,7 +16,8 @@ export const calendarScopes = (staff: boolean) => [
   EVENTS_SCOPE,
 ];
 
-export const googleRedirectUri = () => `${serverEnv.appUrl}/api/google/oauth/callback`;
+export const googleRedirectUri = () =>
+  `${serverEnv.appUrl}/api/google/oauth/callback`;
 
 export function buildConsentUrl(state: string, scopes: string[]): string {
   const params = new URLSearchParams({
@@ -50,7 +52,9 @@ export class GoogleAuthError extends Error {
   }
 }
 
-async function tokenRequest(body: Record<string, string>): Promise<GoogleTokens> {
+async function tokenRequest(
+  body: Record<string, string>,
+): Promise<GoogleTokens> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -72,7 +76,11 @@ async function tokenRequest(body: Record<string, string>): Promise<GoogleTokens>
 }
 
 export const exchangeCode = (code: string) =>
-  tokenRequest({ code, grant_type: "authorization_code", redirect_uri: googleRedirectUri() });
+  tokenRequest({
+    code,
+    grant_type: "authorization_code",
+    redirect_uri: googleRedirectUri(),
+  });
 
 export const refreshAccessToken = (refreshToken: string) =>
   tokenRequest({ refresh_token: refreshToken, grant_type: "refresh_token" });
@@ -94,7 +102,9 @@ export function emailFromIdToken(idToken: string | undefined): string | null {
   const payload = idToken?.split(".")[1];
   if (!payload) return null;
   try {
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const claims = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    );
     return typeof claims.email === "string" ? claims.email : null;
   } catch {
     return null;

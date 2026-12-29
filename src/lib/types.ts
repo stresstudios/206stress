@@ -1,11 +1,16 @@
 export type UserRole = "customer" | "employee" | "admin";
-export type BookingStatus = "pending_payment" | "confirmed" | "completed" | "cancelled" | "expired";
+export type BookingStatus =
+  "pending_payment" | "confirmed" | "completed" | "cancelled" | "expired";
 export type PaymentOption = "deposit" | "full";
 export type PaymentStatus = "pending" | "completed" | "failed" | "cancelled";
 /** How money arrived: online through Square, or recorded by staff. */
-export type PaymentMethod = "square" | "cash" | "card_in_person" | "transfer" | "other";
+export type PaymentMethod =
+  "square" | "cash" | "card_in_person" | "transfer" | "other";
 
-export const MANUAL_METHOD_LABEL: Record<Exclude<PaymentMethod, "square">, string> = {
+export const MANUAL_METHOD_LABEL: Record<
+  Exclude<PaymentMethod, "square">,
+  string
+> = {
   cash: "Cash",
   card_in_person: "Card at the studio",
   transfer: "Bank transfer / app",
@@ -86,6 +91,9 @@ export interface Booking {
   lark_record_id: string | null;
   /** Requests only: the team member who claimed the work. */
   claimed_by: string | null;
+  /** Cash booking added by an admin: paid and invoiced in person. */
+  pay_in_person: boolean;
+  created_by: string | null;
   claimed_at: string | null;
   created_at: string;
 }
@@ -130,17 +138,25 @@ export function amountRequiredCents(
   return b.payment_option === "deposit" ? b.deposit_cents : b.total_cents;
 }
 
-type BalanceFields = Pick<Booking, "status" | "quote_required" | "total_cents" | "amount_paid_cents">;
+type BalanceFields = Pick<
+  Booking,
+  "status" | "quote_required" | "total_cents" | "amount_paid_cents"
+>;
 
 /**
  * What is still owed. Zero while a quote is pending, because the final price
  * is not known yet.
  */
 export function balanceDueCents(b: BalanceFields): number {
-  return b.quote_required ? 0 : Math.max(b.total_cents - b.amount_paid_cents, 0);
+  return b.quote_required
+    ? 0
+    : Math.max(b.total_cents - b.amount_paid_cents, 0);
 }
 
 /** A confirmed booking with something left to pay can be paid off online. */
 export function canPayBalance(b: BalanceFields): boolean {
-  return (b.status === "confirmed" || b.status === "completed") && balanceDueCents(b) > 0;
+  return (
+    (b.status === "confirmed" || b.status === "completed") &&
+    balanceDueCents(b) > 0
+  );
 }

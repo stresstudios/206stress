@@ -8,20 +8,22 @@ import { getSessionUser, isStaff, type SessionUser } from "@/lib/auth";
 import {
   removeFromCalendars,
   runCancellationSideEffects,
+  runManualBookingSideEffects,
   runStaffChangeSideEffects,
   sendBalanceRequest,
   type StaffChange,
 } from "@/lib/bookings";
 import { emailConfigured } from "@/lib/email/send";
-import { conflictCalendarsFor } from "@/lib/availability/calendars";
-import { CalendarUnavailableError, fetchBusy } from "@/lib/google/calendar";
+import { googleCheck } from "@/lib/availability";
+import { publicEnv } from "@/lib/env";
 import { normalizePhone } from "@/lib/phone";
+import { isIsoDate, timeToMinutes, zonedTimeToUtc } from "@/lib/time";
 import { createAdminClient } from "@/lib/supabase/server";
 import {
   canPayBalance,
   MANUAL_METHOD_LABEL,
   type Booking,
-  type CalendarConnection,
+  type Service,
 } from "@/lib/types";
 
 const Input = z.object({
@@ -569,38 +571,22 @@ export async function takeSession(formData: FormData): Promise<void> {
     .maybeSingle();
   if (!booking?.starts_at || !booking.ends_at) back("status_stale");
 
-  const { data: conns } = await admin
-    .from("calendar_connections")
-    .select("*")
-    .eq("user_id", actor.id)
-    .eq("check_conflicts", true);
-  const calendars = conflictCalendarsFor(
-    [actor.id],
-    (conns ?? []) as CalendarConnection[],
-  );
-  if (!calendars) back("take_no_calendar");
   const { data: svc } = await admin
     .from("services")
     .select("buffer_minutes")
     .eq("id", booking.service_id)
     .maybeSingle();
   const pad = ((svc?.buffer_minutes as number | undefined) ?? 0) * 60_000;
-  const start = Date.parse(booking.starts_at);
-  const end = Date.parse(booking.ends_at);
-  try {
-    const busy = (
-      await Promise.all(
-        calendars.map((c) =>
-          fetchBusy(admin, c, new Date(start - pad), new Date(end + pad)),
-        ),
-      )
-    ).flat();
-    if (busy.some((b) => b.start < end + pad && b.end > start - pad))
-      back("take_busy");
-  } catch (err) {
-    if (err instanceof CalendarUnavailableError) back("take_calendar_down");
-    throw err;
-  }
+  const check = await googleCheck(
+    admin,
+    actor.id,
+    Date.parse(booking.starts_at),
+    Date.parse(booking.ends_at),
+    pad,
+  );
+  if (check === "no_calendar") back("take_no_calendar");
+  if (check === "busy") back("take_busy");
+  if (check === "unavailable") back("take_calendar_down");
 
   const { data: fromId, error } = await admin.rpc("take_offered_session", {
     p_booking: bookingId,
@@ -799,4 +785,144 @@ export async function setAddonPrice(formData: FormData): Promise<void> {
   revalidatePath("/");
   revalidatePath("/book");
   back("prices_saved", "prices");
+}
+
+// ---------------------------------------------------------------------------
+// Cash bookings (admins only)
+// ---------------------------------------------------------------------------
+
+const ManualInput = z.object({
+  who: z.string().trim().min(3).max(200),
+  serviceId: z.uuid(),
+  date: z.string().refine(isIsoDate),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  hours: z.union([z.literal(""), z.coerce.number().int().min(1).max(24)]),
+  staffId: z.union([z.literal(""), z.uuid()]),
+  notes: z.string().trim().max(2000),
+  emailClient: z.boolean(),
+});
+
+function manualFail(notice: string): never {
+  redirect(`/admin?notice=${notice}#manual`);
+}
+
+/**
+ * Adds a confirmed session for a client paying cash in person. Nothing is
+ * charged or owed online: the booking exists for the team alert, calendar
+ * events, and the client's confirmation and reminder. The client must
+ * already have an active account.
+ */
+export async function createManualBooking(formData: FormData): Promise<void> {
+  const actor = await getSessionUser();
+  if (actor?.role !== "admin") throw new Error("Forbidden");
+  const parsed = ManualInput.safeParse({
+    who: String(formData.get("who") ?? ""),
+    serviceId: formData.get("serviceId"),
+    date: String(formData.get("date") ?? ""),
+    time: String(formData.get("time") ?? ""),
+    hours: String(formData.get("hours") ?? "").trim(),
+    staffId: String(formData.get("staffId") ?? ""),
+    notes: String(formData.get("notes") ?? ""),
+    emailClient: formData.get("emailClient") === "on",
+  });
+  if (!parsed.success) manualFail("manual_invalid");
+  const { who, serviceId, date, time, hours, staffId, notes, emailClient } =
+    parsed.data;
+
+  const admin = createAdminClient();
+
+  // The client: one active account matching the email or phone.
+  const phone = who.includes("@") ? null : normalizePhone(who);
+  const query = admin.from("profiles").select("id, is_active").limit(2);
+  const { data: matches, error: findErr } = who.includes("@")
+    ? await query.ilike("email", who.replace(/[%_\\]/g, "\\$&"))
+    : phone
+      ? await query.eq("phone", phone)
+      : { data: [], error: null };
+  if (findErr) throw new Error(findErr.message);
+  if (matches?.length !== 1) manualFail("manual_no_account");
+  if (!matches[0].is_active) manualFail("manual_inactive");
+  const customerId = matches[0].id as string;
+
+  const { data: svc } = await admin
+    .from("services")
+    .select("*")
+    .eq("id", serviceId)
+    .eq("scheduling", "slot")
+    .eq("is_active", true)
+    .maybeSingle();
+  if (!svc) manualFail("manual_invalid");
+  const service = svc as Service;
+  if (service.pricing === "hourly" && hours === "") manualFail("manual_hours");
+  const minutes =
+    service.pricing === "hourly"
+      ? (hours as number) * 60
+      : service.duration_minutes;
+
+  const startsAt = zonedTimeToUtc(
+    date,
+    timeToMinutes(time),
+    publicEnv.studioTimezone,
+  );
+  const start = startsAt.getTime();
+  if (start <= Date.now()) manualFail("manual_past");
+  const end = start + minutes * 60_000;
+
+  // Who could run it: the person picked, or anyone on the service's team.
+  let candidates: string[];
+  if (staffId) {
+    candidates = [staffId];
+  } else {
+    const { data: team } = await admin
+      .from("service_staff")
+      .select("staff_id")
+      .eq("service_id", serviceId);
+    candidates = (team ?? []).map((r) => r.staff_id as string);
+    if (!candidates.length) manualFail("manual_no_team");
+  }
+  // Their Google Calendars must be clear too. Someone with no calendar
+  // connected is only checked against sessions booked here.
+  const pad = service.buffer_minutes * 60_000;
+  const checks = await Promise.all(
+    candidates.map((id) => googleCheck(admin, id, start, end, pad)),
+  );
+  const free = candidates.filter(
+    (_, i) => checks[i] === "free" || checks[i] === "no_calendar",
+  );
+  if (!free.length) {
+    manualFail(
+      checks.includes("unavailable") ? "take_calendar_down" : "manual_busy",
+    );
+  }
+
+  const { data: booking, error } = await admin.rpc("create_manual_booking", {
+    p_customer: customerId,
+    p_service: serviceId,
+    p_starts_at: startsAt.toISOString(),
+    p_hours: service.pricing === "hourly" ? hours : null,
+    p_notes: notes || null,
+    p_staff: free,
+    p_created_by: actor.id,
+  });
+  if (error) {
+    if (error.code === "23P01") manualFail("manual_busy");
+    if (error.message === "customer_not_found") manualFail("manual_inactive");
+    if (error.message === "in_the_past") manualFail("manual_past");
+    if (error.message === "invalid_hours") manualFail("manual_hours");
+    console.error("[admin] manual booking failed", error);
+    manualFail("error");
+  }
+  const bookingId = (booking as Booking).id;
+  after(() =>
+    runManualBookingSideEffects(
+      createAdminClient(),
+      bookingId,
+      emailClient,
+    ).catch((err) =>
+      console.error("[admin] manual booking side effects failed", err),
+    ),
+  );
+  revalidatePath("/admin");
+  revalidatePath("/dashboard");
+  manualFail("manual_added");
 }

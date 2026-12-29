@@ -93,6 +93,8 @@ function sessionLines(d: BookingDetail): string[] {
 
 /** "Paid $90 of $180 (balance due $90)", or the deposit-only wording for quotes. */
 function paidLine(b: BookingDetail["booking"]): string {
+  if (b.pay_in_person)
+    return "**Paid:** cash, in person at the studio (added by an admin)";
   if (b.quote_required) {
     return `**Paid:** ${formatMoney(b.amount_paid_cents, b.currency)} deposit. **Final price still to be quoted.**`;
   }

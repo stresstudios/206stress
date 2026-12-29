@@ -8,7 +8,8 @@ import type { Service, ServiceAddon } from "./types";
 export const HOURS_SANITY_CAP = 168;
 
 /** Longest session a customer may pick for this service. */
-export const maxHoursFor = (service: Service) => service.max_hours ?? HOURS_SANITY_CAP;
+export const maxHoursFor = (service: Service) =>
+  service.max_hours ?? HOURS_SANITY_CAP;
 
 /**
  * Client-side mirror of the price maths in the `create_booking_hold` SQL
@@ -26,10 +27,12 @@ export function priceFor(
     : service.pricing === "hourly"
       ? service.price_cents * (hours ?? service.min_hours)
       : service.price_cents;
-  const totalCents = baseCents + addons.reduce((sum, a) => sum + a.price_cents, 0);
+  const totalCents =
+    baseCents + addons.reduce((sum, a) => sum + a.price_cents, 0);
   const depositCents = Math.min(
     totalCents,
-    service.fixed_deposit_cents ?? Math.ceil((totalCents * service.deposit_percent) / 100),
+    service.fixed_deposit_cents ??
+      Math.ceil((totalCents * service.deposit_percent) / 100),
   );
   const canPayDeposit = depositCents < totalCents;
   return {
@@ -43,7 +46,10 @@ export function priceFor(
 }
 
 /** Headline price as customers read it on the price list. */
-export function priceLabel(service: Service): { price: string; note: string | null } {
+export function priceLabel(service: Service): {
+  price: string;
+  note: string | null;
+} {
   switch (service.pricing) {
     case "hourly":
       return {

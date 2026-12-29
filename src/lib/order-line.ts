@@ -7,7 +7,11 @@ import { formatWhen } from "./time";
  * How a charge reads on the Square receipt, e.g. "Tracking Session (2 hr)"
  * with "Deposit" underneath and the session time as the item note.
  */
-export function orderLine(d: BookingDetail, amountCents: number, isBalance: boolean): OrderLine {
+export function orderLine(
+  d: BookingDetail,
+  amountCents: number,
+  isBalance: boolean,
+): OrderLine {
   const b = d.booking;
   const variation = isBalance
     ? "Balance"
@@ -21,6 +25,8 @@ export function orderLine(d: BookingDetail, amountCents: number, isBalance: bool
       d.addonNames.length ? ` + ${d.addonNames.join(", ")}` : ""
     }`,
     variation,
-    note: b.starts_at ? formatWhen(b, publicEnv.studioTimezone) : `${serviceLabel(d)} request`,
+    note: b.starts_at
+      ? formatWhen(b, publicEnv.studioTimezone)
+      : `${serviceLabel(d)} request`,
   };
 }

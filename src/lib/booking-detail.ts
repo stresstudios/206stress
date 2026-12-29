@@ -17,4 +17,5 @@ export interface BookingDetail {
 }
 
 /** "Tracking Session + Rush mix and master", for compact one-line labels. */
-export const serviceLabel = (d: BookingDetail) => [d.serviceName, ...d.addonNames].join(" + ");
+export const serviceLabel = (d: BookingDetail) =>
+  [d.serviceName, ...d.addonNames].join(" + ");

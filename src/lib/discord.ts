@@ -4,30 +4,44 @@ import { serviceLabel, type BookingDetail } from "./booking-detail";
 import { formatPhone } from "./phone";
 import { formatMoney, formatWhen } from "./time";
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (s: string, n: number) =>
+  s.length > n ? `${s.slice(0, n - 1)}…` : s;
 
 /** The embed posted for a new booking or request. Exported for tests. */
 export function bookingEmbed(d: BookingDetail) {
   const b = d.booking;
   const contact =
-    [d.customerEmail, formatPhone(d.customerPhone)].filter(Boolean).join(" / ") || "Not given";
+    [d.customerEmail, formatPhone(d.customerPhone)]
+      .filter(Boolean)
+      .join(" / ") || "Not given";
   return {
-    title: clip(`${b.starts_at ? "New session booked" : "New request"}: ${d.serviceName}`, 256),
+    title: clip(
+      `${b.starts_at ? "New session booked" : "New request"}: ${d.serviceName}`,
+      256,
+    ),
     color: 0x1f5225,
     fields: [
       { name: "Client", value: clip(d.customerName, 1024), inline: true },
       { name: "Email / phone", value: clip(contact, 1024), inline: true },
       {
         name: "Session type",
-        value: clip(serviceLabel(d) + (b.hours ? ` (${b.hours} hr)` : ""), 1024),
+        value: clip(
+          serviceLabel(d) + (b.hours ? ` (${b.hours} hr)` : ""),
+          1024,
+        ),
       },
-      { name: "Requested date/time", value: formatWhen(b, publicEnv.studioTimezone) },
+      {
+        name: "Requested date/time",
+        value: formatWhen(b, publicEnv.studioTimezone),
+      },
       { name: "Notes", value: clip(b.notes?.trim() || "None", 1024) },
       {
         name: "Paid",
-        value: b.quote_required
-          ? `${formatMoney(b.amount_paid_cents, b.currency)} deposit (quote needed)`
-          : `${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`,
+        value: b.pay_in_person
+          ? "Cash, paid in person (added by an admin)"
+          : b.quote_required
+            ? `${formatMoney(b.amount_paid_cents, b.currency)} deposit (quote needed)`
+            : `${formatMoney(b.amount_paid_cents, b.currency)} of ${formatMoney(b.total_cents, b.currency)}`,
       },
     ],
     footer: { text: `Booking ${b.id}` },
@@ -51,6 +65,8 @@ export async function postDiscordEmbed(embed: object): Promise<void> {
     cache: "no-store",
   });
   if (!res.ok) {
-    throw new Error(`Discord webhook failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    throw new Error(
+      `Discord webhook failed (${res.status}): ${(await res.text()).slice(0, 200)}`,
+    );
   }
 }

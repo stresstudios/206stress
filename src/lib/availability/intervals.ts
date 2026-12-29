@@ -29,9 +29,14 @@ export function mergeIntervals(intervals: Interval[]): Interval[] {
  * that avoids the result is one where they are ALL free. `padMs` widens each
  * block on both sides to leave changeover time.
  */
-export function consolidateBusy(perPerson: Interval[][], padMs = 0): Interval[] {
+export function consolidateBusy(
+  perPerson: Interval[][],
+  padMs = 0,
+): Interval[] {
   return mergeIntervals(
-    perPerson.flat().map((i) => ({ start: i.start - padMs, end: i.end + padMs })),
+    perPerson
+      .flat()
+      .map((i) => ({ start: i.start - padMs, end: i.end + padMs })),
   );
 }
 
@@ -83,7 +88,10 @@ export function slotsWithAnyoneFree(
 ): StaffedSlot[] {
   const byStart = new Map<number, StaffedSlot>();
   for (const person of people) {
-    for (const s of generateSlots({ ...opts, busy: consolidateBusy([person.busy], padMs) })) {
+    for (const s of generateSlots({
+      ...opts,
+      busy: consolidateBusy([person.busy], padMs),
+    })) {
       const slot = byStart.get(s.start) ?? { ...s, staffIds: [] };
       slot.staffIds.push(person.id);
       byStart.set(s.start, slot);

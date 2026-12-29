@@ -40,7 +40,11 @@ export function createPublicClient() {
  * authorise the request itself first. Never import this into client code.
  */
 export function createAdminClient() {
-  return createSupabaseClient(publicEnv.supabaseUrl, serverEnv.supabaseServiceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  return createSupabaseClient(
+    publicEnv.supabaseUrl,
+    serverEnv.supabaseServiceRoleKey,
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+    },
+  );
 }

@@ -85,9 +85,14 @@ export async function createOrder(input: {
           {
             name: input.line.name.slice(0, 512),
             variation_name: input.line.variation.slice(0, 400),
-            ...(input.line.note ? { note: input.line.note.slice(0, 2000) } : {}),
+            ...(input.line.note
+              ? { note: input.line.note.slice(0, 2000) }
+              : {}),
             quantity: "1",
-            base_price_money: { amount: input.amountCents, currency: input.currency },
+            base_price_money: {
+              amount: input.amountCents,
+              currency: input.currency,
+            },
           },
         ],
       },
@@ -97,12 +102,18 @@ export async function createOrder(input: {
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.order?.id) {
     const e = json.errors?.[0];
-    throw new SquareError(res.status, e?.code ?? "UNKNOWN", e?.detail ?? "Square order failed");
+    throw new SquareError(
+      res.status,
+      e?.code ?? "UNKNOWN",
+      e?.detail ?? "Square order failed",
+    );
   }
   return json.order.id as string;
 }
 
-export async function createPayment(input: CreatePaymentInput): Promise<SquarePayment> {
+export async function createPayment(
+  input: CreatePaymentInput,
+): Promise<SquarePayment> {
   // Tokens are single-use, so booking + token identifies one attempt: a
   // network retry is deduplicated, while a new card gets a fresh key.
   const idempotencyKey = createHash("sha256")
@@ -132,7 +143,11 @@ export async function createPayment(input: CreatePaymentInput): Promise<SquarePa
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json.payment) {
     const e = json.errors?.[0];
-    throw new SquareError(res.status, e?.code ?? "UNKNOWN", e?.detail ?? "Square payment failed");
+    throw new SquareError(
+      res.status,
+      e?.code ?? "UNKNOWN",
+      e?.detail ?? "Square payment failed",
+    );
   }
   return json.payment as SquarePayment;
 }
@@ -154,7 +169,9 @@ export function verifySquareSignature(
   return safeEqual(signature, expected);
 }
 
-export function mapSquareStatus(status: SquarePayment["status"]): PaymentStatus {
+export function mapSquareStatus(
+  status: SquarePayment["status"],
+): PaymentStatus {
   switch (status) {
     case "COMPLETED":
       return "completed";

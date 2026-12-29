@@ -10,6 +10,8 @@ export interface EmailBooking {
   totalCents: number;
   paidCents: number;
   currency: string;
+  /** Cash booking: payment is handled in person, nothing is owed online. */
+  payInPerson: boolean;
   /** True while the final price is still to be quoted. */
   quoteRequired: boolean;
   /** Where the client pays the balance. */
@@ -25,11 +27,22 @@ export interface Email {
 }
 
 const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
 
-const money = (b: EmailBooking, cents: number) => formatMoney(cents, b.currency);
-const balanceOf = (b: EmailBooking) => (b.quoteRequired ? 0 : Math.max(b.totalCents - b.paidCents, 0));
-const firstName = (b: EmailBooking) => b.customerName.split(/\s+/)[0] || "there";
+const money = (b: EmailBooking, cents: number) =>
+  formatMoney(cents, b.currency);
+const balanceOf = (b: EmailBooking) =>
+  b.quoteRequired || b.payInPerson
+    ? 0
+    : Math.max(b.totalCents - b.paidCents, 0);
+const firstName = (b: EmailBooking) =>
+  b.customerName.split(/\s+/)[0] || "there";
 
 interface Section {
   /** Plain paragraphs, escaped on output. */
@@ -83,7 +96,9 @@ ${
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
     ...(button ? [`${button.label}: ${button.url}`, ""] : []),
-    ...(footnote ? [`${footnote.text} ${footnote.label}: ${footnote.url}`, ""] : []),
+    ...(footnote
+      ? [`${footnote.text} ${footnote.label}: ${footnote.url}`, ""]
+      : []),
     "Questions? Just reply to this email.",
     "Stress Studios, LLC",
   ].join("\n");
@@ -98,11 +113,22 @@ const sessionName = (service: string) =>
 function summaryRows(b: EmailBooking): [string, string][] {
   const rows: [string, string][] = [["Service", b.service]];
   if (b.when) rows.push(["When", b.when]);
-  if (b.quoteRequired) {
-    rows.push(["Deposit paid", money(b, b.paidCents)], ["Final price", "Quote to follow"]);
+  if (b.payInPerson) {
+    rows.push(["Payment", "In person at the studio"]);
+  } else if (b.quoteRequired) {
+    rows.push(
+      ["Deposit paid", money(b, b.paidCents)],
+      ["Final price", "Quote to follow"],
+    );
   } else {
-    rows.push(["Total", money(b, b.totalCents)], ["Paid", money(b, b.paidCents)]);
-    rows.push(["Balance", balanceOf(b) ? money(b, balanceOf(b)) : "Paid in full"]);
+    rows.push(
+      ["Total", money(b, b.totalCents)],
+      ["Paid", money(b, b.paidCents)],
+    );
+    rows.push([
+      "Balance",
+      balanceOf(b) ? money(b, balanceOf(b)) : "Paid in full",
+    ]);
   }
   return rows;
 }
@@ -112,8 +138,12 @@ export function bookingConfirmedEmail(b: EmailBooking): Email {
   const balance = balanceOf(b);
   const lines = b.when
     ? [`You're booked. We'll see you ${b.when}.`]
-    : ["We've got your request and your payment. We'll be in touch to arrange the details."];
-  if (b.quoteRequired) {
+    : [
+        "We've got your request and your payment. We'll be in touch to arrange the details.",
+      ];
+  if (b.payInPerson) {
+    lines.push("Payment is handled in person at the studio.");
+  } else if (b.quoteRequired) {
     lines.push(
       "Your deposit counts toward the final price. We'll email your quote before any work starts.",
     );
@@ -178,7 +208,9 @@ export function quoteReadyEmail(b: EmailBooking): Email {
       ["Deposit paid", `-${money(b, b.paidCents)}`],
       ["Remaining balance", money(b, balance)],
     ],
-    button: balance ? { label: `Pay ${money(b, balance)}`, url: b.payUrl } : undefined,
+    button: balance
+      ? { label: `Pay ${money(b, balance)}`, url: b.payUrl }
+      : undefined,
   });
 }
 
@@ -203,16 +235,23 @@ export function sessionReminderEmail(b: EmailBooking): Email {
   return render(`Reminder: ${b.service} ${b.when ?? ""}`.trim(), b, {
     lines: [
       `Just a reminder that your ${sessionName(b.service)} is ${b.when}.`,
-      balance
-        ? `${money(b, balance)} is due by your session. Pay online ahead of time to skip it on the day.`
-        : "You're all paid up. See you soon.",
+      b.payInPerson
+        ? "Payment is handled in person at the studio. See you soon."
+        : balance
+          ? `${money(b, balance)} is due by your session. Pay online ahead of time to skip it on the day.`
+          : "You're all paid up. See you soon.",
     ],
     rows: summaryRows(b),
-    button: balance ? { label: `Pay ${money(b, balance)}`, url: b.payUrl } : undefined,
+    button: balance
+      ? { label: `Pay ${money(b, balance)}`, url: b.payUrl }
+      : undefined,
   });
 }
 
-export function bookingCancelledEmail(b: EmailBooking, reason: string | null): Email {
+export function bookingCancelledEmail(
+  b: EmailBooking,
+  reason: string | null,
+): Email {
   const rows: [string, string][] = [["Service", b.service]];
   if (b.when) rows.push(["When", b.when]);
   if (b.paidCents > 0) rows.push(["Paid", money(b, b.paidCents)]);
@@ -225,7 +264,10 @@ export function bookingCancelledEmail(b: EmailBooking, reason: string | null): E
         : "You haven't been charged.",
     ],
     rows,
-    button: { label: "Book another time", url: new URL("/book", b.bookingsUrl).toString() },
+    button: {
+      label: "Book another time",
+      url: new URL("/book", b.bookingsUrl).toString(),
+    },
     footnote: {
       text: "How refunds work:",
       label: "Cancellation policy",
