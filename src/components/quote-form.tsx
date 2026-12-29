@@ -28,7 +28,9 @@ export function QuoteForm({
   buttonClass,
 }: Props) {
   const [price, setPrice] = useState("");
-  const cents = /^\d{1,6}(\.\d{1,2})?$/.test(price.trim()) ? Math.round(Number(price) * 100) : null;
+  const cents = /^\d{1,6}(\.\d{1,2})?$/.test(price.trim())
+    ? Math.round(Number(price) * 100)
+    : null;
   const tooLow = cents !== null && cents < depositCents;
 
   return (
@@ -49,7 +51,11 @@ export function QuoteForm({
             className={`${inputClass} w-28`}
           />
         </label>
-        <button type="submit" disabled={tooLow} className={`${buttonClass} disabled:opacity-40`}>
+        <button
+          type="submit"
+          disabled={tooLow}
+          className={`${buttonClass} disabled:opacity-40`}
+        >
           Set price and email quote
         </button>
       </div>

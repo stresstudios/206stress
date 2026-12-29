@@ -229,6 +229,35 @@ online bookings doesn't apply.
 Admins change what each service and add-on costs under "Prices" on
 `/admin`. New prices apply to new bookings; existing bookings keep theirs.
 
+## File delivery (Cloudflare R2)
+
+Files live in a private R2 bucket (no public access, no r2.dev URL). The
+browser uploads and downloads straight to R2 with signed links that last 15
+minutes, made only after the site checks who is asking.
+
+- **Previews** (tagged mixes, watermarked or low-res photos and video) and
+  **finals** are uploaded by staff from the booking's **Files** page on
+  `/admin`. Clients can upload their own **stems and references** from My
+  bookings. Big files go up in parts and resume if the upload is cut off:
+  pick the same file again.
+- Clients see their files under My bookings. Previews download any time.
+  **Finals stay locked** (padlock and "Pay $X to unlock") until the booking is
+  paid off: nothing owed and no quote still waiting. Cash bookings unlock
+  only when an admin presses **Release files**.
+- When finals unlock (or more finals land on a paid booking), the client is
+  emailed "Your files are ready" and Discord is told.
+- **Storage stays under Cloudflare's free 10 GB.** New uploads are refused
+  past 9.5 GB. Previews and finals the client has downloaded are cleared by
+  the daily job 3 days after the first download, and when space is needed
+  for an upload, files downloaded at least 6 hours earlier go first, oldest
+  download first. The bucket's lifecycle rule deletes anything after 90 days,
+  and unfinished uploads after 7. Staff can delete any file; client uploads
+  are not cleared automatically, so delete stems once you have them.
+- Setup: an R2 API token with **Object Read & Write** on this bucket only,
+  then `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and
+  `R2_BUCKET` in Vercel. The bucket's CORS policy must allow the site's
+  origins (GET, PUT, HEAD, all headers, expose `ETag`).
+
 ## Discord
 
 Set `DISCORD_WEBHOOK_URL` (Discord: channel settings > Integrations >

@@ -7,10 +7,21 @@ import { calendarReady } from "@/lib/availability/calendars";
 import { loadBookingDetails } from "@/lib/bookings";
 import { serviceLabel } from "@/lib/booking-detail";
 import { paymentSummary } from "@/lib/payment-summary";
+import { BookingFiles } from "@/components/booking-files";
+import { FileUploader } from "@/components/file-uploader";
+import { loadFiles } from "@/lib/deliveries";
+import { MAX_CLIENT_UPLOAD_BYTES } from "@/lib/delivery-rules";
+import { FILE_NOTICES } from "@/lib/file-notices";
+import { r2Configured } from "@/lib/r2";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient, createClient } from "@/lib/supabase/server";
 import { formatMoney, formatWhen } from "@/lib/time";
-import { balanceDueCents, canPayBalance, type Booking, type Service } from "@/lib/types";
+import {
+  balanceDueCents,
+  canPayBalance,
+  type Booking,
+  type Service,
+} from "@/lib/types";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -88,7 +99,9 @@ async function UpForGrabs() {
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-leaf p-4 text-sm">
       <div>
         <h2 className="font-medium text-ink">Up for grabs</h2>
-        <p className="text-bark">{parts.join(" and ")}. First to take one gets it.</p>
+        <p className="text-bark">
+          {parts.join(" and ")}. First to take one gets it.
+        </p>
       </div>
       <Link
         href="/admin#work"
@@ -126,7 +139,10 @@ async function StaffSessions({ user }: { user: SessionUser }) {
     .order("claimed_at")
     .limit(50);
   const sessions = await loadBookingDetails(admin, (data ?? []) as Booking[]);
-  const requests = await loadBookingDetails(admin, (claimed ?? []) as Booking[]);
+  const requests = await loadBookingDetails(
+    admin,
+    (claimed ?? []) as Booking[],
+  );
 
   return (
     <section className="space-y-3">
@@ -145,8 +161,12 @@ async function StaffSessions({ user }: { user: SessionUser }) {
                 {balanceDueCents(s.booking) > 0 &&
                   ` · balance due ${formatMoney(balanceDueCents(s.booking), s.booking.currency)}`}
               </p>
-              {s.booking.notes && <p className="mt-1 text-bark">{s.booking.notes}</p>}
-              {s.offered && <p className="mt-1 text-leaf">Offered to the team</p>}
+              {s.booking.notes && (
+                <p className="mt-1 text-bark">{s.booking.notes}</p>
+              )}
+              {s.offered && (
+                <p className="mt-1 text-leaf">Offered to the team</p>
+              )}
             </li>
           ))}
         </ul>
@@ -161,7 +181,9 @@ async function StaffSessions({ user }: { user: SessionUser }) {
                   {serviceLabel(r)} for {r.customerName}
                 </p>
                 {r.booking.notes && (
-                  <p className="mt-1 whitespace-pre-wrap text-bark">{r.booking.notes}</p>
+                  <p className="mt-1 whitespace-pre-wrap text-bark">
+                    {r.booking.notes}
+                  </p>
                 )}
               </li>
             ))}
@@ -187,44 +209,104 @@ const STATUS_LABEL: Record<string, string> = {
   expired: "Not completed",
 };
 
-async function CustomerBookings() {
+async function CustomerBookings({ user }: { user: SessionUser }) {
   // User-scoped client: row level security limits this to their own rows.
   const supabase = await createClient();
   const [{ data: bookings }, { data: services }] = await Promise.all([
-    supabase.from("bookings").select("*").order("created_at", { ascending: false }).limit(50),
+    supabase
+      .from("bookings")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50),
     supabase.from("services").select("id, name"),
   ]);
-  const names = new Map(((services ?? []) as Pick<Service, "id" | "name">[]).map((s) => [s.id, s.name]));
-  const rows = ((bookings ?? []) as Booking[]).filter((b) => b.status !== "expired");
+  const names = new Map(
+    ((services ?? []) as Pick<Service, "id" | "name">[]).map((s) => [
+      s.id,
+      s.name,
+    ]),
+  );
+  const rows = ((bookings ?? []) as Booking[]).filter(
+    (b) => b.status !== "expired",
+  );
+  // Ids come from the user-scoped query above, so these are their own bookings.
+  const withFiles = rows.filter(
+    (b) => b.status === "confirmed" || b.status === "completed",
+  );
+  const files = r2Configured()
+    ? await loadFiles(
+        createAdminClient(),
+        withFiles.map((b) => b.id),
+      )
+    : new Map();
 
   return (
-    <section className="space-y-3">
+    <section id="files" className="space-y-3">
       <h2 className="font-medium text-ink">Your bookings</h2>
       {rows.length === 0 ? (
         <p className="text-sm text-bark">No bookings yet.</p>
       ) : (
         <ul className="divide-y divide-edge rounded-lg border border-edge">
           {rows.map((b) => (
-            <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm">
-              <div>
-                <p className="text-ink">{formatWhen(b, publicEnv.studioTimezone)}</p>
-                <p className="text-bark">
-                  {names.get(b.service_id) ?? "Session"}
-                  {b.hours ? ` (${b.hours} hr)` : ""} ·{" "}
-                  {paymentSummary(b)}
-                </p>
+            <li key={b.id} className="space-y-3 p-4 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <p className="text-ink">
+                    {formatWhen(b, publicEnv.studioTimezone)}
+                  </p>
+                  <p className="text-bark">
+                    {names.get(b.service_id) ?? "Session"}
+                    {b.hours ? ` (${b.hours} hr)` : ""} · {paymentSummary(b)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-ink/85">{STATUS_LABEL[b.status]}</span>
+                  {canPayBalance(b) && (
+                    <Link
+                      href={`/pay/${b.id}`}
+                      className="rounded-md bg-forest px-3 py-1.5 font-medium text-white hover:bg-forest-deep"
+                    >
+                      Pay {formatMoney(balanceDueCents(b), b.currency)} balance
+                    </Link>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-ink/85">{STATUS_LABEL[b.status]}</span>
-                {canPayBalance(b) && (
-                  <Link
-                    href={`/pay/${b.id}`}
-                    className="rounded-md bg-forest px-3 py-1.5 font-medium text-white hover:bg-forest-deep"
-                  >
-                    Pay {formatMoney(balanceDueCents(b), b.currency)} balance
-                  </Link>
-                )}
-              </div>
+              {withFiles.includes(b) ? (
+                <details
+                  open={(files.get(b.id) ?? []).length > 0}
+                  className="rounded-md border border-edge p-3"
+                >
+                  <summary className="cursor-pointer text-ink">
+                    Files
+                    {files.get(b.id)?.length
+                      ? ` (${files.get(b.id)!.length})`
+                      : ""}
+                  </summary>
+                  <div className="mt-3 space-y-4">
+                    <BookingFiles
+                      booking={b}
+                      files={files.get(b.id) ?? []}
+                      viewer={{ id: user.id, staff: false, admin: false }}
+                      returnTo="/dashboard"
+                    />
+                    {r2Configured() && (
+                      <div className="space-y-1 border-t border-edge pt-3">
+                        <p className="text-bark">
+                          Send us stems or reference tracks for this booking:
+                        </p>
+                        <FileUploader
+                          bookingId={b.id}
+                          kinds={[
+                            { kind: "client", label: "Stems or references" },
+                          ]}
+                          maxBytes={MAX_CLIENT_UPLOAD_BYTES}
+                          buttonClass="inline-block cursor-pointer rounded-md border border-edge px-3 py-1 text-ink/85 hover:border-leaf"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </details>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -233,16 +315,29 @@ async function CustomerBookings() {
   );
 }
 
-async function Dashboard() {
+async function Dashboard({
+  searchParams,
+}: {
+  searchParams: PageProps<"/dashboard">["searchParams"];
+}) {
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/dashboard");
+  const notice = FILE_NOTICES[String((await searchParams).notice ?? "")];
 
   return (
     <div className="space-y-8">
+      {notice && (
+        <p
+          role="status"
+          className="rounded-md border border-edge px-4 py-3 text-sm text-ink/85"
+        >
+          {notice}
+        </p>
+      )}
       <CalendarSummary user={user} />
       {isStaff(user) && <UpForGrabs />}
       {isStaff(user) && <StaffSessions user={user} />}
-      <CustomerBookings />
+      <CustomerBookings user={user} />
       <p className="text-sm text-bark">
         <Link href="/account" className="underline hover:text-leaf">
           Manage your account, sign-in methods and calendars
@@ -252,12 +347,14 @@ async function Dashboard() {
   );
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({
+  searchParams,
+}: PageProps<"/dashboard">) {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Dashboard</h1>
       <Suspense fallback={<p className="text-bark">Loading…</p>}>
-        <Dashboard />
+        <Dashboard searchParams={searchParams} />
       </Suspense>
     </div>
   );

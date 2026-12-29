@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PaymentOptions } from "./payment-options";
-import { useSquareCard, type PayMethod, type SquareConfig } from "./use-square-card";
+import {
+  useSquareCard,
+  type PayMethod,
+  type SquareConfig,
+} from "./use-square-card";
 
 interface Props {
   bookingId: string;
@@ -15,22 +19,27 @@ interface Props {
 }
 
 const ERRORS: Record<string, string> = {
-  amount_changed: "Your balance has changed since this page loaded. Refresh to see the new amount.",
+  amount_changed:
+    "Your balance has changed since this page loaded. Refresh to see the new amount.",
   nothing_due: "There's nothing left to pay on this booking.",
   payment_in_progress:
     "A payment for this booking is already going through. Check My bookings in a few minutes before trying again.",
 };
 
-export function BalancePayment({ bookingId, amountCents, paidCents, currency, square }: Props) {
-  const [phase, setPhase] = useState<"pay" | "confirming" | "paid" | "delayed">("pay");
+export function BalancePayment({
+  bookingId,
+  amountCents,
+  paidCents,
+  currency,
+  square,
+}: Props) {
+  const [phase, setPhase] = useState<"pay" | "confirming" | "paid" | "delayed">(
+    "pay",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { cardEl, googlePayEl, cardReady, wallets, loadError, tokenize } = useSquareCard(
-    phase === "pay",
-    square,
-    amountCents,
-    currency,
-  );
+  const { cardEl, googlePayEl, cardReady, wallets, loadError, tokenize } =
+    useSquareCard(phase === "pay", square, amountCents, currency);
 
   async function pay(method: PayMethod) {
     // Start tokenizing first: Apple Pay only opens straight from the tap.
@@ -46,7 +55,11 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
       const res = await fetch("/api/payments", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ bookingId, sourceId: token.token, expectedAmountCents: amountCents }),
+        body: JSON.stringify({
+          bookingId,
+          sourceId: token.token,
+          expectedAmountCents: amountCents,
+        }),
       });
       if (res.ok) {
         setPhase("confirming");
@@ -73,7 +86,9 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
     const timer = setInterval(async () => {
       tries += 1;
       const res = await fetch(`/api/bookings/${bookingId}`).catch(() => null);
-      const json = res?.ok ? ((await res.json()) as { amountPaidCents: number }) : null;
+      const json = res?.ok
+        ? ((await res.json()) as { amountPaidCents: number })
+        : null;
       if (json && json.amountPaidCents >= paidCents + amountCents) {
         setPhase("paid");
       } else if (tries >= 30) {
@@ -85,7 +100,10 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
 
   if (phase !== "pay") {
     return (
-      <div className="space-y-3 rounded-lg border border-edge p-5" aria-live="polite">
+      <div
+        className="space-y-3 rounded-lg border border-edge p-5"
+        aria-live="polite"
+      >
         <h2 className="text-xl font-medium text-ink">
           {phase === "confirming"
             ? "Confirming your payment…"
@@ -95,12 +113,15 @@ export function BalancePayment({ bookingId, amountCents, paidCents, currency, sq
         </h2>
         {phase === "delayed" && (
           <p className="text-sm text-bark">
-            Your payment went through but is taking longer than usual to show up. You do not need to
-            pay again.
+            Your payment went through but is taking longer than usual to show
+            up. You do not need to pay again.
           </p>
         )}
         {phase !== "confirming" && (
-          <Link href="/dashboard" className="inline-block text-sm text-leaf underline">
+          <Link
+            href="/dashboard"
+            className="inline-block text-sm text-leaf underline"
+          >
             View my bookings
           </Link>
         )}

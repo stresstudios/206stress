@@ -313,6 +313,41 @@ export function notifyPriceChanged(
   });
 }
 
+/** A client's final files just unlocked. */
+export function notifyFilesReady(d: BookingDetail, finals: number) {
+  return send({
+    channel: "bookings",
+    tone: "green",
+    title: `Files delivered: ${serviceLabel(d)}`,
+    lines: [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**Service:** ${serviceLabel(d)}`,
+      `**Finals unlocked:** ${finals} file${finals === 1 ? "" : "s"}`,
+      d.booking.pay_in_person
+        ? "Released by an admin (cash booking)."
+        : "Paid in full.",
+    ],
+  });
+}
+
+/** A client uploaded stems or reference files to their booking. */
+export function notifyClientUpload(
+  d: BookingDetail,
+  fileName: string,
+  bytes: number,
+) {
+  return send({
+    channel: "bookings",
+    tone: "blue",
+    title: `Client upload: ${serviceLabel(d)}`,
+    lines: [
+      `**Client:** ${d.customerName}${d.customerEmail ? ` (${d.customerEmail})` : ""}`,
+      `**File:** ${fileName} (${(bytes / 1e6).toFixed(1)} MB)`,
+      `Download it from ${serverEnv.appUrl}/admin/bookings/${d.booking.id}/files.`,
+    ],
+  });
+}
+
 function scheduleLines(sessions: BookingDetail[]): string[] {
   const lines = sessions.length
     ? sessions.map((d) => {

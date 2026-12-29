@@ -7,6 +7,7 @@ import { emailConfigured, sendEmail } from "./send";
 import type { Email, EmailBooking } from "./templates";
 
 export type CustomerEmailKind =
+  | "files_ready"
   | "confirmed"
   | "receipt"
   | "quote"

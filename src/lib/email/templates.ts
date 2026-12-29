@@ -229,6 +229,21 @@ export function balanceRequestEmail(b: EmailBooking): Email {
   });
 }
 
+/** Final files are unlocked and waiting in My bookings. */
+export function filesReadyEmail(b: EmailBooking): Email {
+  return render(`Your files are ready: ${b.service}`, b, {
+    lines: [
+      `Your final files for ${b.service} are ready to download.`,
+      "Save them somewhere safe: to keep space free for everyone, files are removed from the site 3 days after you first download them, and after 90 days at the latest.",
+    ],
+    rows: [
+      ["Service", b.service],
+      ...(b.when ? ([["When", b.when]] as [string, string][]) : []),
+    ],
+    button: { label: "Download your files", url: `${b.bookingsUrl}#files` },
+  });
+}
+
 /** The day before a session. */
 export function sessionReminderEmail(b: EmailBooking): Email {
   const balance = balanceOf(b);

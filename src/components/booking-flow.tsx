@@ -7,7 +7,11 @@ import { maxHoursFor, priceFor, priceLabel } from "@/lib/pricing";
 import { formatMoney, formatRange } from "@/lib/time";
 import type { PaymentOption, Service, ServiceAddon } from "@/lib/types";
 import { PaymentOptions } from "./payment-options";
-import { useSquareCard, type PayMethod, type SquareConfig } from "./use-square-card";
+import {
+  useSquareCard,
+  type PayMethod,
+  type SquareConfig,
+} from "./use-square-card";
 
 interface Slot {
   start: string;
@@ -41,7 +45,15 @@ const field =
   "rounded-md border border-edge bg-field px-3 py-2 text-sm text-ink outline-none focus:border-leaf";
 const panel = "rounded-lg border border-edge p-5";
 
-export function BookingFlow({ services, addons, signedIn, timeZone, minDate, maxDate, square }: Props) {
+export function BookingFlow({
+  services,
+  addons,
+  signedIn,
+  timeZone,
+  minDate,
+  maxDate,
+  square,
+}: Props) {
   const requested = useSearchParams().get("service");
   const [serviceId, setServiceId] = useState(
     services.find((s) => s.id === requested)?.id ?? services[0]?.id ?? "",
@@ -56,7 +68,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
   const [addonIds, setAddonIds] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
   const [hold, setHold] = useState<Hold | null>(null);
-  const [phase, setPhase] = useState<"choose" | "pay" | "confirming" | "confirmed" | "delayed">("choose");
+  const [phase, setPhase] = useState<
+    "choose" | "pay" | "confirming" | "confirmed" | "delayed"
+  >("choose");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -66,7 +80,11 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
   const serviceAddons = addons.filter((a) => a.service_id === serviceId);
   const chosenAddons = serviceAddons.filter((a) => addonIds.includes(a.id));
   const price = service ? priceFor(service, hours, chosenAddons) : null;
-  const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
+  const timeFmt = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
   // Load consolidated availability whenever the service, length or day changes.
   useEffect(() => {
@@ -122,7 +140,11 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           serviceId,
-          paymentOption: price.canChoose ? option : price.canPayDeposit ? "deposit" : "full",
+          paymentOption: price.canChoose
+            ? option
+            : price.canPayDeposit
+              ? "deposit"
+              : "full",
           startsAt: isSlot ? slot?.start : undefined,
           hours: isHourly ? hours : undefined,
           addonIds: chosenAddons.map((a) => a.id),
@@ -144,12 +166,13 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
     }
   }
 
-  const { cardEl, googlePayEl, cardReady, wallets, loadError, tokenize } = useSquareCard(
-    phase === "pay",
-    square,
-    hold?.amountDueCents ?? 0,
-    hold?.currency ?? "usd",
-  );
+  const { cardEl, googlePayEl, cardReady, wallets, loadError, tokenize } =
+    useSquareCard(
+      phase === "pay",
+      square,
+      hold?.amountDueCents ?? 0,
+      hold?.currency ?? "usd",
+    );
 
   async function pay(method: PayMethod) {
     if (!hold) return;
@@ -177,7 +200,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         return;
       }
       if (!res.ok) {
-        setError("Payment could not be processed. You have not been charged; please try again.");
+        setError(
+          "Payment could not be processed. You have not been charged; please try again.",
+        );
         return;
       }
       setPhase("confirming");
@@ -207,10 +232,17 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
   }, [phase, hold]);
 
   if (!services.length) {
-    return <p className="text-bark">Online booking is not open yet. Please check back soon.</p>;
+    return (
+      <p className="text-bark">
+        Online booking is not open yet. Please check back soon.
+      </p>
+    );
   }
 
-  const when = hold?.startsAt && hold.endsAt ? formatRange(hold.startsAt, hold.endsAt, timeZone) : null;
+  const when =
+    hold?.startsAt && hold.endsAt
+      ? formatRange(hold.startsAt, hold.endsAt, timeZone)
+      : null;
 
   if (hold && phase !== "choose" && phase !== "pay") {
     return (
@@ -240,12 +272,16 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         )}
         {phase === "delayed" && (
           <p className="text-sm text-bark">
-            Your payment went through but confirmation is taking longer than usual. You do not
-            need to pay again. Check My bookings in a few minutes.
+            Your payment went through but confirmation is taking longer than
+            usual. You do not need to pay again. Check My bookings in a few
+            minutes.
           </p>
         )}
         {phase !== "confirming" && (
-          <Link href="/dashboard" className="inline-block text-sm text-leaf underline">
+          <Link
+            href="/dashboard"
+            className="inline-block text-sm text-leaf underline"
+          >
             View my bookings
           </Link>
         )}
@@ -261,13 +297,19 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
           {when && <p className="mt-1 text-ink/85">{when}</p>}
           <p className="mt-3 text-bark">
             Due now:{" "}
-            <span className="font-semibold text-ink">{formatMoney(hold.amountDueCents, hold.currency)}</span>
+            <span className="font-semibold text-ink">
+              {formatMoney(hold.amountDueCents, hold.currency)}
+            </span>
             {hold.quoteRequired
               ? " deposit (final price by quote)"
               : hold.amountDueCents < hold.totalCents &&
                 ` (deposit on ${formatMoney(hold.totalCents, hold.currency)})`}
           </p>
-          {when && <p className="mt-1 text-xs text-bark">This time is held for you for 15 minutes.</p>}
+          {when && (
+            <p className="mt-1 text-xs text-bark">
+              This time is held for you for 15 minutes.
+            </p>
+          )}
         </div>
         <PaymentOptions
           cardEl={cardEl}
@@ -282,7 +324,10 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
         />
         <p className="text-xs text-bark">
           By paying you agree to our{" "}
-          <Link href="/terms#3-cancellations" className="underline hover:text-ink">
+          <Link
+            href="/terms#3-cancellations"
+            className="underline hover:text-ink"
+          >
             Terms of Service
           </Link>
           , including the cancellation policy, and our{" "}
@@ -301,7 +346,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
   return (
     <div className="space-y-8">
       <fieldset>
-        <legend className="mb-3 text-sm text-ink/85">What are you booking?</legend>
+        <legend className="mb-3 text-sm text-ink/85">
+          What are you booking?
+        </legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {services.map((s) => {
             const label = priceLabel(s);
@@ -310,7 +357,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
               <label
                 key={s.id}
                 className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-lg border px-4 py-3 text-sm has-focus-visible:outline-2 has-focus-visible:outline-leaf ${
-                  selected ? "border-leaf bg-moss" : "border-edge hover:border-leaf"
+                  selected
+                    ? "border-leaf bg-moss"
+                    : "border-edge hover:border-leaf"
                 }`}
               >
                 <span>
@@ -325,7 +374,11 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
                 </span>
                 <span className="text-right text-leaf">
                   {label.price}
-                  {label.note && <span className="block text-xs text-bark">{label.note}</span>}
+                  {label.note && (
+                    <span className="block text-xs text-bark">
+                      {label.note}
+                    </span>
+                  )}
                 </span>
               </label>
             );
@@ -335,7 +388,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
 
       {service && (service.description || service.details.length > 0) && (
         <section className="max-w-xl space-y-2 text-sm">
-          {service.description && <p className="text-bark">{service.description}</p>}
+          {service.description && (
+            <p className="text-bark">{service.description}</p>
+          )}
           {service.details.length > 0 && (
             <ul className="list-disc space-y-1 pl-4 text-ink/80 marker:text-leaf">
               {service.details.map((d) => (
@@ -384,7 +439,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
                 value={date}
                 min={minDate}
                 max={maxDate}
-                onChange={(e) => e.target.value && pick(() => setDate(e.target.value))}
+                onChange={(e) =>
+                  e.target.value && pick(() => setDate(e.target.value))
+                }
                 className={`${field} [color-scheme:light]`}
               />
             </label>
@@ -392,20 +449,25 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
 
           <section className="space-y-3">
             <h2 className="text-sm text-ink/85">
-              Open start times <span className="text-bark">({timeZone.replace(/_/g, " ")})</span>
+              Open start times{" "}
+              <span className="text-bark">({timeZone.replace(/_/g, " ")})</span>
             </h2>
             <p className="text-xs text-bark">
-              Open 24/7. Sessions can start any time at least 2 hours from now and may run past
-              midnight.
+              Open 24/7. Sessions can start any time at least 2 hours from now
+              and may run past midnight.
             </p>
             {slots === null ? (
-              <p className="text-sm text-bark">Checking the team&apos;s calendars…</p>
+              <p className="text-sm text-bark">
+                Checking the team&apos;s calendars…
+              </p>
             ) : slotsError ? (
               <p role="alert" className="text-sm text-red-700">
                 {slotsError}
               </p>
             ) : slots.length === 0 ? (
-              <p className="text-sm text-bark">Nothing open on this day. Try another date or a shorter session.</p>
+              <p className="text-sm text-bark">
+                Nothing open on this day. Try another date or a shorter session.
+              </p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {slots.map((s) => (
@@ -432,11 +494,15 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
       {service && price && ready && (
         <section className={`${panel} max-w-md space-y-4`}>
           {slot ? (
-            <p className="text-sm font-medium text-ink">{formatRange(slot.start, slot.end, timeZone)}</p>
+            <p className="text-sm font-medium text-ink">
+              {formatRange(slot.start, slot.end, timeZone)}
+            </p>
           ) : (
             <p className="text-sm text-bark">
               No time to pick for this one. Tell us about the project
-              {price.quoteRequired ? ", pay the deposit, and we'll send your quote." : " and we'll arrange the rest with you."}
+              {price.quoteRequired
+                ? ", pay the deposit, and we'll send your quote."
+                : " and we'll arrange the rest with you."}
             </p>
           )}
 
@@ -451,13 +517,19 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
                     checked={addonIds.includes(a.id)}
                     onChange={(e) =>
                       setAddonIds((ids) =>
-                        e.target.checked ? [...ids, a.id] : ids.filter((id) => id !== a.id),
+                        e.target.checked
+                          ? [...ids, a.id]
+                          : ids.filter((id) => id !== a.id),
                       )
                     }
                   />
                   <span>
                     {a.name} (+{formatMoney(a.price_cents)})
-                    {a.description && <span className="block text-xs text-bark">{a.description}</span>}
+                    {a.description && (
+                      <span className="block text-xs text-bark">
+                        {a.description}
+                      </span>
+                    )}
                   </span>
                 </label>
               ))}
@@ -468,13 +540,14 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
             <legend className="mb-1 text-bark">Payment</legend>
             {price.quoteRequired ? (
               <p>
-                {formatMoney(price.depositCents)} deposit now. The final price depends on your
-                project and is quoted before work starts.
+                {formatMoney(price.depositCents)} deposit now. The final price
+                depends on your project and is quoted before work starts.
               </p>
             ) : price.canPayDeposit && !price.canChoose ? (
               <p>
                 {formatMoney(price.depositCents)} deposit now. The remaining{" "}
-                {formatMoney(price.totalCents - price.depositCents)} is due once the work is delivered.
+                {formatMoney(price.totalCents - price.depositCents)} is due once
+                the work is delivered.
               </p>
             ) : price.canChoose ? (
               <>
@@ -486,7 +559,8 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
                     checked={option === "deposit"}
                     onChange={() => setOption("deposit")}
                   />
-                  Pay {service.deposit_percent}% deposit now ({formatMoney(price.depositCents)})
+                  Pay {service.deposit_percent}% deposit now (
+                  {formatMoney(price.depositCents)})
                 </label>
                 <label className="flex items-center gap-2">
                   <input
@@ -516,7 +590,9 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
               rows={isSlot ? 3 : 5}
               required={!isSlot}
               placeholder={
-                isSlot ? undefined : "Number of songs or clips, lengths, deadlines, links to references…"
+                isSlot
+                  ? undefined
+                  : "Number of songs or clips, lengths, deadlines, links to references…"
               }
               className={`${field} w-full`}
             />
@@ -528,11 +604,19 @@ export function BookingFlow({ services, addons, signedIn, timeZone, minDate, max
             </p>
           )}
           {signedIn ? (
-            <button type="button" onClick={reserve} disabled={busy || briefTooShort} className={button}>
+            <button
+              type="button"
+              onClick={reserve}
+              disabled={busy || briefTooShort}
+              className={button}
+            >
               {busy ? "One moment…" : "Continue to payment"}
             </button>
           ) : (
-            <Link href={`/login?next=${encodeURIComponent(`/book?service=${serviceId}`)}`} className={`${button} inline-block`}>
+            <Link
+              href={`/login?next=${encodeURIComponent(`/book?service=${serviceId}`)}`}
+              className={`${button} inline-block`}
+            >
               Sign in to continue
             </Link>
           )}

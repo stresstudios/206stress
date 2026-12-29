@@ -40,7 +40,11 @@ export function PaymentOptions({ cardEl, googlePayEl, ...p }: Props) {
         aria-label={p.wallets.googlePay ? "Pay with Google Pay" : undefined}
         aria-hidden={!p.wallets.googlePay}
         onClick={() => p.wallets.googlePay && !p.busy && p.onPay("googlePay")}
-        className={p.wallets.googlePay ? "h-11 w-full cursor-pointer" : "h-0 overflow-hidden"}
+        className={
+          p.wallets.googlePay
+            ? "h-11 w-full cursor-pointer"
+            : "h-0 overflow-hidden"
+        }
       />
       {anyWallet && (
         <div className="flex items-center gap-3 text-xs text-bark">
@@ -55,8 +59,15 @@ export function PaymentOptions({ cardEl, googlePayEl, ...p }: Props) {
           {p.error}
         </p>
       )}
-      <button type="button" onClick={() => p.onPay("card")} disabled={p.busy || !p.cardReady} className={button}>
-        {p.busy ? "Processing…" : `Pay ${formatMoney(p.amountCents, p.currency)} by card`}
+      <button
+        type="button"
+        onClick={() => p.onPay("card")}
+        disabled={p.busy || !p.cardReady}
+        className={button}
+      >
+        {p.busy
+          ? "Processing…"
+          : `Pay ${formatMoney(p.amountCents, p.currency)} by card`}
       </button>
     </div>
   );

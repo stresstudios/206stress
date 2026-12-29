@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { BookingDetail } from "@/lib/booking-detail";
 import { formatMoney } from "@/lib/time";
 import {
@@ -120,6 +121,11 @@ export function BookingActions({
     !isSession && (b.status === "confirmed" || b.status === "completed");
   return (
     <div className="flex flex-wrap items-start gap-2">
+      {(b.status === "confirmed" || b.status === "completed") && (
+        <Link href={`/admin/bookings/${b.id}/files`} className={small}>
+          Files
+        </Link>
+      )}
       {upcoming && detail.offered && !mine && (
         <ActionButton action={takeSession} bookingId={b.id} label="Take it" />
       )}

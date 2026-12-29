@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { safeEqual } from "@/lib/crypto";
 import { publicEnv, serverEnv } from "@/lib/env";
+import { cleanUpDeliveries } from "@/lib/deliveries";
 import { emailCustomer } from "@/lib/email/customer";
 import { sessionReminderEmail } from "@/lib/email/templates";
 import { postScheduleReminder } from "@/lib/team-alerts";
@@ -12,8 +13,9 @@ import { addDays, dateInTz } from "@/lib/time";
  * GET /api/cron/reminders[?day=today]
  *
  * Daily job (see vercel.json). Posts the next day's sessions to the team's
- * Lark schedule channel, emails each of those clients a reminder, and
- * releases checkout holds that were abandoned.
+ * Lark schedule channel, emails each of those clients a reminder,
+ * releases checkout holds that were abandoned, and clears delivered files
+ * clients have downloaded (see src/lib/deliveries.ts).
  * Vercel Cron sends `Authorization: Bearer $CRON_SECRET`.
  */
 export async function GET(request: NextRequest) {
@@ -38,14 +40,26 @@ export async function GET(request: NextRequest) {
 
   // Reminders go out once per booking, whichever run reaches them first.
   const emails = await Promise.allSettled(
-    sessions.map((d) => emailCustomer(admin, d, "reminder", sessionReminderEmail)),
+    sessions.map((d) =>
+      emailCustomer(admin, d, "reminder", sessionReminderEmail),
+    ),
   );
   for (const r of emails) {
-    if (r.status === "rejected") console.error("[cron] reminder email failed", r.reason);
+    if (r.status === "rejected")
+      console.error("[cron] reminder email failed", r.reason);
   }
-  const reminded = emails.filter((r) => r.status === "fulfilled" && r.value).length;
+  const reminded = emails.filter(
+    (r) => r.status === "fulfilled" && r.value,
+  ).length;
+
+  // Clears delivered files the client has downloaded, and expired ones.
+  const files = await cleanUpDeliveries(admin).catch((err) => {
+    console.error("[cron] delivery cleanup failed", err);
+    return null;
+  });
 
   return NextResponse.json({
+    files,
     date,
     sessions: sessions.length,
     posted,

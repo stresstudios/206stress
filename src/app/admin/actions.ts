@@ -15,6 +15,8 @@ import {
 } from "@/lib/bookings";
 import { emailConfigured } from "@/lib/email/send";
 import { googleCheck } from "@/lib/availability";
+import { loadFiles, removeFile } from "@/lib/deliveries";
+import { r2Configured } from "@/lib/r2";
 import { publicEnv } from "@/lib/env";
 import { normalizePhone } from "@/lib/phone";
 import { isIsoDate, timeToMinutes, zonedTimeToUtc } from "@/lib/time";
@@ -469,6 +471,16 @@ export async function deleteBooking(formData: FormData): Promise<void> {
   if (booking.amount_paid_cents > 0) redirect("/admin?notice=delete_paid");
 
   await removeFromCalendars(admin, booking as Booking);
+  // Its delivery files go too (best-effort; R2 deletes them after 90 days anyway).
+  if (r2Configured()) {
+    const files =
+      (await loadFiles(admin, [bookingId.data])).get(bookingId.data) ?? [];
+    await Promise.allSettled(
+      files
+        .filter((f) => f.status !== "removed")
+        .map((f) => removeFile(admin, f)),
+    );
+  }
   const { error } = await admin
     .from("bookings")
     .delete()

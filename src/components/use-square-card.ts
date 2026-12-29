@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type TokenResult = { status: string; token?: string; errors?: { message: string }[] };
+type TokenResult = {
+  status: string;
+  token?: string;
+  errors?: { message: string }[];
+};
 
 interface SquareCard {
   attach(target: HTMLElement): Promise<void>;
@@ -70,7 +74,10 @@ export function useSquareCard(
   currency: string,
 ) {
   const cardRef = useRef<SquareCard | null>(null);
-  const walletsRef = useRef<{ applePay?: SquareWallet; googlePay?: SquareWallet }>({});
+  const walletsRef = useRef<{
+    applePay?: SquareWallet;
+    googlePay?: SquareWallet;
+  }>({});
   const cardEl = useRef<HTMLDivElement>(null);
   const googlePayEl = useRef<HTMLDivElement>(null);
   const [cardReady, setCardReady] = useState(false);
@@ -83,7 +90,10 @@ export function useSquareCard(
     (async () => {
       try {
         await loadSquare(square.environment);
-        const payments = window.Square!.payments(square.applicationId, square.locationId);
+        const payments = window.Square!.payments(
+          square.applicationId,
+          square.locationId,
+        );
         const card = await payments.card();
         if (cancelled || !cardEl.current) return void card.destroy();
         await card.attach(cardEl.current);
@@ -117,7 +127,10 @@ export function useSquareCard(
           setWallets((w) => ({ ...w, googlePay: true }));
         }
       } catch {
-        if (!cancelled) setLoadError("Could not load the payment form. Refresh and try again.");
+        if (!cancelled)
+          setLoadError(
+            "Could not load the payment form. Refresh and try again.",
+          );
       }
     })();
     return () => {
@@ -129,14 +142,24 @@ export function useSquareCard(
       setCardReady(false);
       setWallets({ applePay: false, googlePay: false });
     };
-  }, [active, square.applicationId, square.locationId, square.environment, amountCents, currency]);
+  }, [
+    active,
+    square.applicationId,
+    square.locationId,
+    square.environment,
+    amountCents,
+    currency,
+  ]);
 
   /**
    * Returns a payment token, or an error message for the customer. Call it
    * first thing in a click handler: Apple Pay only opens from a tap.
    */
-  async function tokenize(method: PayMethod = "card"): Promise<{ token: string } | { error: string }> {
-    const source = method === "card" ? cardRef.current : walletsRef.current[method];
+  async function tokenize(
+    method: PayMethod = "card",
+  ): Promise<{ token: string } | { error: string }> {
+    const source =
+      method === "card" ? cardRef.current : walletsRef.current[method];
     if (!source) return { error: "The payment form is still loading." };
     let result: TokenResult;
     try {
@@ -145,8 +168,13 @@ export function useSquareCard(
       return { error: "Payment was cancelled. You have not been charged." };
     }
     if (result.status !== "OK" || !result.token) {
-      if (method !== "card") return { error: "Payment was cancelled. You have not been charged." };
-      return { error: result.errors?.[0]?.message ?? "Check your card details and try again." };
+      if (method !== "card")
+        return { error: "Payment was cancelled. You have not been charged." };
+      return {
+        error:
+          result.errors?.[0]?.message ??
+          "Check your card details and try again.",
+      };
     }
     return { token: result.token };
   }

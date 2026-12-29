@@ -37,7 +37,9 @@ export async function CalendarConnections({
 }) {
   const { data } = await createAdminClient()
     .from("calendar_connections")
-    .select("id, user_id, google_email, can_check, check_conflicts, add_sessions, is_active")
+    .select(
+      "id, user_id, google_email, can_check, check_conflicts, add_sessions, is_active",
+    )
     .eq("user_id", user.id)
     .order("created_at");
   const conns = data ?? [];
@@ -74,7 +76,11 @@ export async function CalendarConnections({
                 <input type="hidden" name="connectionId" value={c.id} />
                 <input type="hidden" name="return" value={returnPath} />
                 <label className="flex items-center gap-2 text-ink/85">
-                  <input type="checkbox" name="addSessions" defaultChecked={c.add_sessions} />
+                  <input
+                    type="checkbox"
+                    name="addSessions"
+                    defaultChecked={c.add_sessions}
+                  />
                   {staff ? "Add the sessions I run" : "Add my sessions"}
                 </label>
                 {staff &&
@@ -89,7 +95,8 @@ export async function CalendarConnections({
                     </label>
                   ) : (
                     <p className="text-xs text-bark">
-                      Reconnect this account to let it block bookings when you&apos;re busy.
+                      Reconnect this account to let it block bookings when
+                      you&apos;re busy.
                     </p>
                   ))}
                 <button
@@ -101,7 +108,10 @@ export async function CalendarConnections({
               </form>
               <div className="flex flex-wrap items-center gap-4">
                 {(!c.is_active || (staff && !c.can_check)) && (
-                  <a href={connect} className="text-leaf underline hover:text-forest">
+                  <a
+                    href={connect}
+                    className="text-leaf underline hover:text-forest"
+                  >
                     Reconnect
                   </a>
                 )}
@@ -113,7 +123,9 @@ export async function CalendarConnections({
       )}
 
       <a href={connect} className={primaryButton}>
-        {conns.length ? "Connect another Google Calendar" : "Connect Google Calendar"}
+        {conns.length
+          ? "Connect another Google Calendar"
+          : "Connect Google Calendar"}
       </a>
     </div>
   );
@@ -132,7 +144,10 @@ export function DisconnectButton({
     <form action="/api/google/disconnect" method="post">
       <input type="hidden" name="connectionId" value={connectionId} />
       <input type="hidden" name="return" value={returnPath} />
-      <button type="submit" className="cursor-pointer text-bark underline hover:text-red-700">
+      <button
+        type="submit"
+        className="cursor-pointer text-bark underline hover:text-red-700"
+      >
         {label}
       </button>
     </form>

@@ -194,9 +194,17 @@ export async function runPaymentSideEffects(
     );
   }
 
+  if (outcome === "confirmed" || outcome === "already_confirmed") {
+    // Paying off the balance unlocks any final files waiting for it.
+    tasks.push(filesReadyCheck(admin, bookingId));
+  }
   tasks.push(syncToBase(admin, detail));
   await settle(bookingId, tasks);
 }
+
+/** Loaded lazily: deliveries imports this module. */
+const filesReadyCheck = (admin: SupabaseClient, bookingId: string) =>
+  import("./deliveries").then((m) => m.notifyIfFilesReady(admin, bookingId));
 
 /**
  * After an admin adds a cash booking: the team alert, calendar events, the
@@ -340,6 +348,14 @@ export async function runStaffChangeSideEffects(
         syncToBase(admin, detail),
       );
       break;
+  }
+  // A payment, quote or balance change may have just paid the booking off.
+  if (
+    change.kind === "payment" ||
+    change.kind === "quote" ||
+    change.kind === "price"
+  ) {
+    tasks.push(filesReadyCheck(admin, bookingId));
   }
   await settle(bookingId, tasks);
 }

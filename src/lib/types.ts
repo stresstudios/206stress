@@ -94,6 +94,10 @@ export interface Booking {
   /** Cash booking added by an admin: paid and invoiced in person. */
   pay_in_person: boolean;
   created_by: string | null;
+  /** Cash bookings: when an admin released the final files. */
+  files_released_at: string | null;
+  files_released_by: string | null;
+  files_notified_at: string | null;
   claimed_at: string | null;
   created_at: string;
 }
@@ -159,4 +163,23 @@ export function canPayBalance(b: BalanceFields): boolean {
     (b.status === "confirmed" || b.status === "completed") &&
     balanceDueCents(b) > 0
   );
+}
+
+export type FileKind = "preview" | "final" | "client";
+
+export interface BookingFile {
+  id: string;
+  booking_id: string;
+  kind: FileKind;
+  r2_key: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  upload_id: string | null;
+  status: "uploading" | "ready" | "removed";
+  uploaded_by: string;
+  created_at: string;
+  completed_at: string | null;
+  downloaded_at: string | null;
+  removed_at: string | null;
 }

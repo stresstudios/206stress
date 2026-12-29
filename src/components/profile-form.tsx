@@ -16,14 +16,29 @@ interface Props {
 const input =
   "w-full rounded-md border border-edge bg-field px-3 py-2 text-sm text-ink outline-none focus:border-leaf";
 
-export function ProfileForm({ fullName, email, phone, phoneIsLogin, submitLabel = "Save" }: Props) {
-  const [state, action, pending] = useActionState<ProfileState, FormData>(updateProfile, {});
+export function ProfileForm({
+  fullName,
+  email,
+  phone,
+  phoneIsLogin,
+  submitLabel = "Save",
+}: Props) {
+  const [state, action, pending] = useActionState<ProfileState, FormData>(
+    updateProfile,
+    {},
+  );
 
   return (
     <form action={action} className="space-y-3">
       <label className="block space-y-1 text-sm text-ink/85">
         <span>Name</span>
-        <input name="fullName" required autoComplete="name" defaultValue={fullName} className={input} />
+        <input
+          name="fullName"
+          required
+          autoComplete="name"
+          defaultValue={fullName}
+          className={input}
+        />
       </label>
       <label className="block space-y-1 text-sm text-ink/85">
         <span>Email</span>
@@ -41,7 +56,10 @@ export function ProfileForm({ fullName, email, phone, phoneIsLogin, submitLabel 
         </span>
       </label>
       <label className="block space-y-1 text-sm text-ink/85">
-        <span>Mobile number{!phoneIsLogin && <span className="text-bark"> (optional)</span>}</span>
+        <span>
+          Mobile number
+          {!phoneIsLogin && <span className="text-bark"> (optional)</span>}
+        </span>
         <input
           name="phone"
           type="tel"
@@ -53,7 +71,8 @@ export function ProfileForm({ fullName, email, phone, phoneIsLogin, submitLabel 
         />
         {phoneIsLogin && (
           <span id="phone-help" className="block text-xs text-bark">
-            You sign up and recover your account with this number, so it can&apos;t be changed here.
+            You sign up and recover your account with this number, so it
+            can&apos;t be changed here.
           </span>
         )}
       </label>

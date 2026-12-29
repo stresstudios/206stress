@@ -22,7 +22,9 @@ interface Props {
 type Editing = "email" | "phone" | null;
 
 function errorCode(error: unknown): string | undefined {
-  return typeof error === "object" && error && "code" in error ? String(error.code) : undefined;
+  return typeof error === "object" && error && "code" in error
+    ? String(error.code)
+    : undefined;
 }
 
 /**
@@ -48,7 +50,8 @@ export function SignInMethods({ email, phone }: Props) {
 
   const google = identities?.find((i) => i.provider === "google") ?? null;
   const googleEmail =
-    (google?.identity_data?.email as string | undefined) ?? (google ? "your Google account" : null);
+    (google?.identity_data?.email as string | undefined) ??
+    (google ? "your Google account" : null);
 
   function start(kind: Editing) {
     setEditing(kind);
@@ -86,7 +89,9 @@ export function SignInMethods({ email, phone }: Props) {
       const number = normalizePhone(value);
       if (!number) {
         setBusy(false);
-        setError("Enter a mobile number, like (555) 123-4567, or +44… for other countries.");
+        setError(
+          "Enter a mobile number, like (555) 123-4567, or +44… for other countries.",
+        );
         return;
       }
       const { error } = await supabase.auth.updateUser({ phone: number });
@@ -114,8 +119,16 @@ export function SignInMethods({ email, phone }: Props) {
     const supabase = createClient();
     const { error } =
       editing === "email"
-        ? await supabase.auth.verifyOtp({ email: pending, token: code.trim(), type: "email_change" })
-        : await supabase.auth.verifyOtp({ phone: pending, token: code.trim(), type: "phone_change" });
+        ? await supabase.auth.verifyOtp({
+            email: pending,
+            token: code.trim(),
+            type: "email_change",
+          })
+        : await supabase.auth.verifyOtp({
+            phone: pending,
+            token: code.trim(),
+            type: "phone_change",
+          });
     if (error) {
       setBusy(false);
       setError("That code didn't work. Check it, or send a new one.");
@@ -162,7 +175,9 @@ export function SignInMethods({ email, phone }: Props) {
       );
       return;
     }
-    setIdentities((ids) => ids?.filter((i) => i.identity_id !== google.identity_id) ?? null);
+    setIdentities(
+      (ids) => ids?.filter((i) => i.identity_id !== google.identity_id) ?? null,
+    );
     setNotice("Google disconnected.");
     router.refresh();
   }
@@ -173,17 +188,28 @@ export function SignInMethods({ email, phone }: Props) {
     <div className="space-y-3">
       <ul className="divide-y divide-edge rounded-lg border border-edge">
         {(["email", "phone"] as const).map((kind) => {
-          const current = kind === "email" ? email : phone ? formatPhone(phone) : null;
+          const current =
+            kind === "email" ? email : phone ? formatPhone(phone) : null;
           return (
             <li key={kind} className="space-y-3 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-ink">{kind === "email" ? "Email code" : "Text message code"}</p>
+                  <p className="text-ink">
+                    {kind === "email" ? "Email code" : "Text message code"}
+                  </p>
                   <p className="text-bark">{current ?? "Not added"}</p>
                 </div>
                 {editing !== kind && (
-                  <button type="button" className={smallButton} onClick={() => start(kind)}>
-                    {current ? "Change" : kind === "email" ? "Add email" : "Add phone"}
+                  <button
+                    type="button"
+                    className={smallButton}
+                    onClick={() => start(kind)}
+                  >
+                    {current
+                      ? "Change"
+                      : kind === "email"
+                        ? "Add email"
+                        : "Add phone"}
                   </button>
                 )}
               </div>
@@ -197,22 +223,35 @@ export function SignInMethods({ email, phone }: Props) {
                         <span className="font-medium text-ink">
                           {kind === "email" ? pending : formatPhone(pending)}
                         </span>
-                        {kind === "email" && " (or open the link in that email)"}
+                        {kind === "email" &&
+                          " (or open the link in that email)"}
                       </span>
                       <input
                         inputMode="numeric"
                         autoComplete="one-time-code"
                         required
                         value={code}
-                        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                        onChange={(e) =>
+                          setCode(
+                            e.target.value.replace(/\D/g, "").slice(0, 10),
+                          )
+                        }
                         className={`${input} tracking-[0.3em]`}
                       />
                     </label>
                     <div className="flex flex-wrap items-center gap-4">
-                      <button type="submit" disabled={busy || code.length < 6} className={smallButton}>
+                      <button
+                        type="submit"
+                        disabled={busy || code.length < 6}
+                        className={smallButton}
+                      >
                         {busy ? "Checking…" : "Confirm"}
                       </button>
-                      <button type="button" className={link} onClick={() => start(null)}>
+                      <button
+                        type="button"
+                        className={link}
+                        onClick={() => start(null)}
+                      >
                         Cancel
                       </button>
                     </div>
@@ -223,17 +262,35 @@ export function SignInMethods({ email, phone }: Props) {
                       type={kind === "email" ? "email" : "tel"}
                       required
                       autoComplete={kind === "email" ? "email" : "tel"}
-                      placeholder={kind === "email" ? "you@example.com" : "(555) 123-4567"}
+                      placeholder={
+                        kind === "email" ? "you@example.com" : "(555) 123-4567"
+                      }
                       value={value}
                       onChange={(e) => setValue(e.target.value)}
-                      aria-label={kind === "email" ? "New email address" : "New mobile number"}
+                      aria-label={
+                        kind === "email"
+                          ? "New email address"
+                          : "New mobile number"
+                      }
                       className={input}
                     />
                     <div className="flex flex-wrap items-center gap-4">
-                      <button type="submit" disabled={busy} className={smallButton}>
-                        {busy ? "Sending…" : kind === "email" ? "Email me a code" : "Text me a code"}
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className={smallButton}
+                      >
+                        {busy
+                          ? "Sending…"
+                          : kind === "email"
+                            ? "Email me a code"
+                            : "Text me a code"}
                       </button>
-                      <button type="button" className={link} onClick={() => start(null)}>
+                      <button
+                        type="button"
+                        className={link}
+                        onClick={() => start(null)}
+                      >
                         Cancel
                       </button>
                     </div>
@@ -247,16 +304,30 @@ export function SignInMethods({ email, phone }: Props) {
           <div>
             <p className="text-ink">Google</p>
             <p className="text-bark">
-              {identities === null ? "Checking…" : googleEmail ? `Connected: ${googleEmail}` : "Not connected"}
+              {identities === null
+                ? "Checking…"
+                : googleEmail
+                  ? `Connected: ${googleEmail}`
+                  : "Not connected"}
             </p>
           </div>
           {identities !== null &&
             (google ? (
-              <button type="button" disabled={busy} className={link} onClick={disconnectGoogle}>
+              <button
+                type="button"
+                disabled={busy}
+                className={link}
+                onClick={disconnectGoogle}
+              >
                 Disconnect
               </button>
             ) : (
-              <button type="button" disabled={busy} className={smallButton} onClick={connectGoogle}>
+              <button
+                type="button"
+                disabled={busy}
+                className={smallButton}
+                onClick={connectGoogle}
+              >
                 Connect Google
               </button>
             ))}
