@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import "./globals.css";
 import { LogoBackdrop } from "@/components/spinning-logo";
+import { AdSense } from "@/components/adsense";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({
@@ -76,6 +77,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col font-sans">
         <LogoBackdrop />
+        <AdSense />
         <header className="border-b border-edge">
           <nav className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-sm text-bark">
             <Link

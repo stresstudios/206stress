@@ -24,9 +24,9 @@ export default function PrivacyPage() {
         <p>
           <strong>The short version:</strong> we collect what we need to run
           your account, book and get paid for sessions, and stay in touch about
-          your bookings. We don&apos;t sell your information, we don&apos;t use
-          advertising or tracking cookies, and we never see your full card
-          number.
+          your bookings. We don&apos;t sell your information, and we never see
+          your full card number. Our public pages show Google ads, which use
+          cookies; you can turn off personalized ads (see section 7).
         </p>
       </section>
 
@@ -80,11 +80,24 @@ export default function PrivacyPage() {
         <h3>Information collected automatically</h3>
         <ul>
           <li>
-            <strong>Cookies:</strong> we use only cookies needed for the Site to
+            <strong>Cookies we set:</strong> only cookies needed for the Site to
             work. These keep you signed in, plus a short-lived security cookie
-            (about 10 minutes) used while you connect a Google Calendar. We
-            don&apos;t use analytics, advertising or cross-site tracking
-            cookies.
+            (about 10 minutes) used while you connect a Google Calendar.
+          </li>
+          <li>
+            <strong>Advertising cookies:</strong> our public pages (such as the
+            home, booking, privacy and terms pages) show ads from Google
+            AdSense. Google and its partners use cookies and similar
+            technologies to show ads based on your visits to this and other
+            websites, and to measure them. Google&apos;s use of advertising
+            cookies lets it and its partners serve ads to you based on those
+            visits. Ads don&apos;t load on your dashboard, account, checkout,
+            sign-in or admin pages, and we don&apos;t give Google your name,
+            email, booking or payment details. Learn more in{" "}
+            <a href="https://policies.google.com/technologies/partner-sites">
+              how Google uses information from sites that use its services
+            </a>
+            .
           </li>
           <li>
             <strong>Server logs:</strong> like most websites, our hosting
@@ -125,7 +138,9 @@ export default function PrivacyPage() {
         <h2>3. Who we share it with</h2>
         <p>
           We don&apos;t sell or rent your personal information, and we
-          don&apos;t share it for advertising. We share it only as follows:
+          don&apos;t share it for advertising (Google&apos;s ad cookies,
+          described in section 1, collect information directly in your browser
+          on our public pages). We share it only as follows:
         </p>
         <ul>
           <li>
@@ -141,6 +156,7 @@ export default function PrivacyPage() {
               <li>Vercel: website hosting.</li>
               <li>Square: card payments.</li>
               <li>Resend: email delivery.</li>
+              <li>Google AdSense: ads on our public pages (see section 1).</li>
               <li>
                 Google: Google sign-in and Google Calendar, if you use them.
               </li>
@@ -267,6 +283,13 @@ export default function PrivacyPage() {
           <li>
             <strong>Disconnect:</strong> disconnect Google sign-in or a Google
             Calendar at any time from your account page.
+          </li>
+          <li>
+            <strong>Ads:</strong> turn off personalized ads from Google in{" "}
+            <a href="https://adssettings.google.com">Google Ad Settings</a>, or
+            opt out of personalized ads from many other ad companies at{" "}
+            <a href="https://www.aboutads.info/choices">aboutads.info</a>. You
+            can also block or delete cookies in your browser settings.
           </li>
         </ul>
         <p>
