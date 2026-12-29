@@ -7,6 +7,8 @@ export interface BookingDetail {
   customerName: string;
   customerEmail: string | null;
   customerPhone: string | null;
+  /** The customer opted out of their work being used to promote the studio. */
+  customerNoPromo: boolean;
   /** Who runs it: the session's team member, or whoever claimed a request. */
   staffNames: string[];
   staffIds: string[];

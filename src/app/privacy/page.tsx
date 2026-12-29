@@ -160,12 +160,6 @@ export default function PrivacyPage() {
               <li>
                 Google: Google sign-in and Google Calendar, if you use them.
               </li>
-              <li>
-                Lark and Discord: internal team messaging. Booking details (your
-                name, contact details, service, time, notes and payment status)
-                are posted to our private team channels so staff know about new
-                and upcoming sessions.
-              </li>
             </ul>
           </li>
           <li>
@@ -283,6 +277,11 @@ export default function PrivacyPage() {
           <li>
             <strong>Disconnect:</strong> disconnect Google sign-in or a Google
             Calendar at any time from your account page.
+          </li>
+          <li>
+            <strong>Promotion:</strong> to stop us using your work, name or
+            images to promote Stress Studios, tick the box on your{" "}
+            <Link href="/account#promotion">account page</Link>.
           </li>
           <li>
             <strong>Ads:</strong> turn off personalized ads from Google in{" "}

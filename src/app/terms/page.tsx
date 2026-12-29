@@ -92,19 +92,18 @@ export default function TermsPage() {
             move your booking and your payment to a new available time once, at no charge.
           </li>
           <li>
-            <strong>If you cancel</strong> at least 1 hour before your session starts, any amount you
-            paid beyond the deposit is refunded. Deposits are non-refundable because they reserve
-            time and staff we turn other clients away for.
+            <strong>If you cancel</strong> at least 1 hour before your session starts, everything
+            you paid is refunded, including your deposit.
           </li>
           <li>
-            <strong>Late cancellations and no-shows.</strong> If you cancel or reschedule less than
-            1 hour before your session starts, or don&apos;t show up, your payment is not refunded.
-            If you arrive late, your session still ends at the booked time.
+            <strong>What isn&apos;t refunded.</strong> No-shows, and cancellations or reschedules
+            made less than 1 hour before your session starts, are not refunded. If you arrive late,
+            your session still ends at the booked time.
           </li>
           <li>
-            <strong>Quoted projects.</strong> If you decline a quote before work begins, the deposit
-            is non-refundable. Once work has started, payments for completed work aren&apos;t
-            refundable.
+            <strong>Quoted projects.</strong> If you decline a quote before work begins, your
+            deposit is refunded. Once work has started, payments for work already completed
+            aren&apos;t refundable.
           </li>
           <li>
             <strong>If we cancel</strong> (for example because of illness, equipment failure or an
@@ -146,7 +145,7 @@ export default function TermsPage() {
         </ul>
       </section>
 
-      <section>
+      <section id="5-content">
         <h2>5. Your content and ownership</h2>
         <ul>
           <li>
@@ -171,8 +170,13 @@ export default function TermsPage() {
             process your material only as needed to provide the Services.
           </li>
           <li>
-            <strong>Portfolio.</strong> We will only use your work, name or images from your
-            session to promote Stress Studios if you agree in writing.
+            <strong>Promotion.</strong> Unless you opt out, you allow us to use your work from
+            your sessions, your name, and photos or video of you taken at the studio to promote
+            Stress Studios, for example on our website and social media. This permission is free of
+            charge and doesn&apos;t change who owns your work. To opt out, tick &quot;Don&apos;t use
+            my work, name or images to promote Stress Studios&quot; on your{" "}
+            <Link href="/account#promotion">account page</Link>. Once you opt out, we won&apos;t use
+            your material in new promotion.
           </li>
           <li>
             <strong>Credit.</strong> We appreciate a credit such as &quot;Recorded at Stress

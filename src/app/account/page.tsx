@@ -11,6 +11,7 @@ import { ProfileForm } from "@/components/profile-form";
 import { SignInMethods } from "@/components/sign-in-methods";
 import { loadAccountProfile } from "@/lib/account/profile";
 import { getSessionUser } from "@/lib/auth";
+import { setPromoOptOut } from "./actions";
 import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
@@ -45,6 +46,7 @@ async function Account({
     Array.isArray(v) ? v[0] : v;
   const signin = one(params.signin);
   const authError = one(params.auth_error);
+  const promo = one(params.promo);
 
   return (
     <div className="space-y-8">
@@ -52,6 +54,48 @@ async function Account({
       <section className="space-y-3 rounded-lg border border-edge p-5">
         <h2 className="font-medium text-ink">Your details</h2>
         <ProfileForm {...profile} />
+      </section>
+
+      <section
+        id="promotion"
+        className="space-y-3 rounded-lg border border-edge p-5"
+      >
+        <h2 className="font-medium text-ink">Promotion</h2>
+        <p className="text-sm text-bark">
+          Unless you tick this box, Stress Studios may use your work, name and
+          images from your sessions to promote the studio (for example on our
+          website and social media). See section 5 of the{" "}
+          <Link href="/terms#5-content" className="text-leaf underline">
+            Terms
+          </Link>
+          .
+        </p>
+        <form action={setPromoOptOut} className="space-y-3">
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              name="promoOptOut"
+              defaultChecked={user.promoOptOut}
+              className="mt-0.5 h-4 w-4 accent-forest"
+            />
+            Don&apos;t use my work, name or images to promote Stress Studios
+          </label>
+          <div className="flex items-center gap-3">
+            <button className="cursor-pointer rounded-md bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-deep">
+              Save
+            </button>
+            {promo === "saved" && (
+              <span role="status" className="text-sm text-leaf">
+                Saved.
+              </span>
+            )}
+            {promo === "error" && (
+              <span role="alert" className="text-sm text-red-700">
+                Couldn&apos;t save. Try again.
+              </span>
+            )}
+          </div>
+        </form>
       </section>
 
       <section id="sign-in" className="space-y-3">

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { NoPromoBadge } from "@/components/no-promo-badge";
 import { PageLoader } from "@/components/spinning-logo";
 import { getSessionUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -26,6 +27,7 @@ interface Row {
   role: string;
   is_active: boolean;
   distro_access: boolean;
+  promo_opt_out: boolean;
   created_at: string;
 }
 
@@ -43,7 +45,7 @@ async function Users({ searchParams }: PageProps<"/admin/users">) {
   const { data } = await createAdminClient()
     .from("profiles")
     .select(
-      "id, full_name, email, phone, role, is_active, distro_access, created_at",
+      "id, full_name, email, phone, role, is_active, distro_access, promo_opt_out, created_at",
     )
     .order("created_at", { ascending: false })
     .limit(2000);
@@ -54,7 +56,13 @@ async function Users({ searchParams }: PageProps<"/admin/users">) {
         [p.full_name, p.email, p.phone]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(q))) &&
-      (show === "distro" ? p.distro_access : show ? p.role === show : true),
+      (show === "distro"
+        ? p.distro_access
+        : show === "nopromo"
+          ? p.promo_opt_out
+          : show
+            ? p.role === show
+            : true),
   );
   const filters: [string, string][] = [
     ["", "Everyone"],
@@ -62,6 +70,7 @@ async function Users({ searchParams }: PageProps<"/admin/users">) {
     ["employee", "Team"],
     ["admin", "Admins"],
     ["distro", "Distro access"],
+    ["nopromo", "Opted out of promo"],
   ];
   const href = (s: string) => {
     const sp = new URLSearchParams();
@@ -133,6 +142,7 @@ async function Users({ searchParams }: PageProps<"/admin/users">) {
                     {!p.is_active && (
                       <span className="ml-2 text-xs text-bark">(inactive)</span>
                     )}
+                    <NoPromoBadge show={p.promo_opt_out} />
                   </td>
                   <td className="px-4 py-2">
                     <div>{p.email ?? "—"}</div>

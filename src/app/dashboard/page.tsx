@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { NoPromoBadge } from "@/components/no-promo-badge";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -161,6 +162,7 @@ async function StaffSessions({ user }: { user: SessionUser }) {
               </p>
               <p className="text-bark">
                 {serviceLabel(s)} with {s.customerName}
+                <NoPromoBadge show={s.customerNoPromo} />
                 {balanceDueCents(s.booking) > 0 &&
                   ` · balance due ${formatMoney(balanceDueCents(s.booking), s.booking.currency)}`}
               </p>
@@ -182,6 +184,7 @@ async function StaffSessions({ user }: { user: SessionUser }) {
               <li key={r.booking.id} className="p-4 text-sm">
                 <p className="text-ink">
                   {serviceLabel(r)} for {r.customerName}
+                  <NoPromoBadge show={r.customerNoPromo} />
                 </p>
                 {r.booking.notes && (
                   <p className="mt-1 whitespace-pre-wrap text-bark">

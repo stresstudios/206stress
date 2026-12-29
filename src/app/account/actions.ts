@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { normalizePhone } from "@/lib/phone";
@@ -80,4 +81,21 @@ export async function syncContactFromLogin(): Promise<void> {
     await admin.from("profiles").update(update).eq("id", authUser.id);
   }
   revalidatePath("/account");
+}
+
+/**
+ * The customer's choice about the studio using their work, name or images
+ * to promote Stress Studios. Allowed unless they tick the box (see the terms).
+ */
+export async function setPromoOptOut(formData: FormData) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login?next=/account");
+  const optOut = formData.get("promoOptOut") === "on";
+  const { error } = await createAdminClient()
+    .from("profiles")
+    .update({ promo_opt_out: optOut })
+    .eq("id", user.id);
+  if (error) console.error("[account] promo choice failed", error);
+  revalidatePath("/account");
+  redirect(`/account?promo=${error ? "error" : "saved"}#promotion`);
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { NoPromoBadge } from "@/components/no-promo-badge";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -102,7 +103,10 @@ async function Deliver({ searchParams }: PageProps<"/admin/deliver">) {
                   className="flex flex-wrap items-baseline justify-between gap-2 p-4 text-sm hover:bg-moss"
                 >
                   <span>
-                    <span className="block text-ink">{d.customerName}</span>
+                    <span className="block text-ink">
+                      {d.customerName}
+                      <NoPromoBadge show={d.customerNoPromo} />
+                    </span>
                     <span className="text-bark">
                       {serviceLabel(d)}
                       {d.booking.starts_at

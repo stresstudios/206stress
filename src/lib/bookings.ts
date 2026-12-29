@@ -58,7 +58,7 @@ export async function loadBookingDetails(
   const [profilesRes, servicesRes, addonsRes] = await Promise.all([
     admin
       .from("profiles")
-      .select("id, full_name, email, phone")
+      .select("id, full_name, email, phone, promo_opt_out")
       .in("id", profileIds),
     admin
       .from("services")
@@ -75,10 +75,10 @@ export async function loadBookingDetails(
 
   const profiles = new Map(
     (
-      profilesRes.data as Pick<
+      profilesRes.data as (Pick<
         Profile,
         "id" | "full_name" | "email" | "phone"
-      >[]
+      > & { promo_opt_out: boolean })[]
     ).map((p) => [p.id, p]),
   );
   const services = new Map(
@@ -99,6 +99,9 @@ export async function loadBookingDetails(
       customerName: nameOf(booking.customer_id),
       customerEmail: profiles.get(booking.customer_id)?.email ?? null,
       customerPhone: profiles.get(booking.customer_id)?.phone ?? null,
+      customerNoPromo: Boolean(
+        profiles.get(booking.customer_id)?.promo_opt_out,
+      ),
       staffIds,
       staffNames: staffIds.map(nameOf),
       offered: rows.some((r) => r.offered_at),

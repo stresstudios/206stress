@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdminNav } from "./admin-nav";
 import type { Metadata } from "next";
+import { NoPromoBadge } from "@/components/no-promo-badge";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
@@ -440,6 +441,7 @@ async function Admin({
                 <div>
                   <p className="text-ink">
                     {serviceLabel(d)} for {d.customerName}
+                    <NoPromoBadge show={d.customerNoPromo} />
                   </p>
                   <p className="text-bark">
                     {d.booking.starts_at
@@ -474,6 +476,7 @@ async function Admin({
                     <div>
                       <p className="text-ink">
                         {serviceLabel(d)} for {d.customerName}
+                        <NoPromoBadge show={d.customerNoPromo} />
                       </p>
                       <p className="text-bark">
                         {formatWhen(b, tz)} · paid{" "}
@@ -774,7 +777,10 @@ async function Admin({
                       {formatWhen(b.booking, publicEnv.studioTimezone)}
                     </td>
                     <td className="px-4 py-2">{serviceLabel(b)}</td>
-                    <td className="px-4 py-2">{b.customerName}</td>
+                    <td className="px-4 py-2">
+                      {b.customerName}
+                      <NoPromoBadge show={b.customerNoPromo} />
+                    </td>
                     <td className="px-4 py-2">
                       {b.staffNames.join(", ") || "Unassigned"}
                       {b.offered && (
@@ -833,7 +839,10 @@ async function Admin({
                       {formatWhen(b.booking, publicEnv.studioTimezone)}
                     </td>
                     <td className="px-4 py-2">{serviceLabel(b)}</td>
-                    <td className="px-4 py-2">{b.customerName}</td>
+                    <td className="px-4 py-2">
+                      {b.customerName}
+                      <NoPromoBadge show={b.customerNoPromo} />
+                    </td>
                     <td className="px-4 py-2 whitespace-nowrap">
                       {b.booking.pay_in_person
                         ? b.booking.paid_in_person_at
@@ -867,6 +876,7 @@ async function Admin({
               <li key={r.booking.id} className="space-y-1 p-4 text-sm">
                 <p className="text-ink">
                   {serviceLabel(r)} for {r.customerName}
+                  <NoPromoBadge show={r.customerNoPromo} />
                   {r.customerEmail && (
                     <span className="text-bark"> ({r.customerEmail})</span>
                   )}

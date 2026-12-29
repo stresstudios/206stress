@@ -10,6 +10,8 @@ export interface SessionUser {
   role: UserRole;
   /** May use the distribution pages (set by an admin; separate from role). */
   distroAccess: boolean;
+  /** Asked us not to use their work, name or images to promote the studio. */
+  promoOptOut: boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role, full_name, email, is_active, distro_access")
+    .select("role, full_name, email, is_active, distro_access, promo_opt_out")
     .eq("id", user.id)
     .maybeSingle();
   if (!profile || !profile.is_active) return null;
@@ -37,6 +39,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     fullName: profile.full_name,
     role: profile.role as UserRole,
     distroAccess: Boolean(profile.distro_access),
+    promoOptOut: Boolean(profile.promo_opt_out),
   };
 }
 
