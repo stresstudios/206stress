@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getSessionUser, isStaff, type SessionUser } from "./auth";
 import type { Viewer } from "./delivery-rules";
+import { serverEnv } from "./env";
 import { r2Configured } from "./r2";
 import { createAdminClient } from "./supabase/server";
 import type { Booking, BookingFile } from "./types";
@@ -19,19 +20,62 @@ export const notFound = () => json({ error: "not_found" }, 404);
  * from this site's own pages (same origin), so another site can't make a
  * signed-in client's browser start or finish uploads.
  */
+/** Hosts this site is served from: the request's own, and APP_URL's (with and without www). */
+function siteHosts(request: NextRequest): Set<string> {
+  const hosts = new Set<string>();
+  for (const h of [
+    request.headers.get("x-forwarded-host"),
+    request.headers.get("host"),
+  ])
+    for (const part of (h ?? "").split(","))
+      if (part.trim()) hosts.add(part.trim().toLowerCase());
+  try {
+    const app = new URL(serverEnv.appUrl).host.toLowerCase();
+    hosts.add(app);
+    hosts.add(app.startsWith("www.") ? app.slice(4) : `www.${app}`);
+  } catch {
+    // APP_URL unset: rely on the request's own host.
+  }
+  return hosts;
+}
+
+/** A refusal, logged so the reason shows in Vercel's logs. */
+export function refuse(
+  request: NextRequest,
+  error: string,
+  status: number,
+  detail?: string,
+) {
+  console.warn(
+    `[files] ${request.method} ${request.nextUrl.pathname} refused: ${error}${detail ? ` (${detail})` : ""}`,
+  );
+  return json({ error }, status);
+}
+
 export async function caller(
   request: NextRequest,
   { mutating }: { mutating: boolean },
 ): Promise<{ user: SessionUser; viewer: Viewer } | NextResponse> {
   if (mutating) {
     const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (!origin || !host || new URL(origin).host !== host)
-      return json({ error: "bad_origin" }, 403);
+    let originHost = "";
+    try {
+      originHost = origin ? new URL(origin).host.toLowerCase() : "";
+    } catch {
+      // Malformed Origin: refused below.
+    }
+    const hosts = siteHosts(request);
+    if (!originHost || !hosts.has(originHost))
+      return refuse(
+        request,
+        "bad_origin",
+        403,
+        `origin=${origin} hosts=${[...hosts].join("|")}`,
+      );
   }
-  if (!r2Configured()) return json({ error: "not_configured" }, 503);
+  if (!r2Configured()) return refuse(request, "not_configured", 503);
   const user = await getSessionUser();
-  if (!user) return json({ error: "unauthenticated" }, 401);
+  if (!user) return refuse(request, "unauthenticated", 401);
   return { user, viewer: { id: user.id, staff: isStaff(user) } };
 }
 

@@ -38,6 +38,8 @@ const ERRORS: Record<string, string> = {
   not_allowed: "You can't upload files to this booking.",
   not_configured: "File uploads aren't set up yet.",
   unauthenticated: "Your sign-in expired. Sign in again, then retry.",
+  bad_origin:
+    "The upload was blocked as coming from another site. Reload this page and try again.",
 };
 
 /** Remembers unfinished uploads so picking the same file again resumes it. */
@@ -209,7 +211,7 @@ export function FileUploader({
           state: "failed",
           error:
             ERRORS[code] ??
-            "The upload stopped. Pick the same file again to carry on from where it left off.",
+            `The upload stopped (${code || "unknown error"}). Pick the same file again to carry on from where it left off.`,
         });
       }
     }

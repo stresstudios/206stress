@@ -8,7 +8,7 @@ import {
   partSizeFor,
   storedName,
 } from "@/lib/delivery-rules";
-import { caller, json, loadBooking, notFound } from "@/lib/file-access";
+import { caller, json, loadBooking, notFound, refuse } from "@/lib/file-access";
 import { abortMultipartUpload, createMultipartUpload } from "@/lib/r2";
 import { createAdminClient } from "@/lib/supabase/server";
 import { STORAGE_CAP_BYTES } from "@/lib/delivery-rules";
@@ -38,7 +38,12 @@ export async function POST(request: NextRequest) {
   if (!booking || (!who.viewer.staff && booking.customer_id !== who.user.id))
     return notFound();
   if (!canUpload(who.viewer, booking, kind))
-    return json({ error: "not_allowed" }, 403);
+    return refuse(
+      request,
+      "not_allowed",
+      403,
+      `booking ${booking.id} is ${booking.status}, staff=${who.viewer.staff}, kind=${kind}`,
+    );
   if (size > maxUploadBytes(who.viewer))
     return json({ error: "too_large", max: maxUploadBytes(who.viewer) }, 413);
 
