@@ -98,6 +98,10 @@ describe("uploads", () => {
     expect(canUpload(client, booking(), "client")).toBe(true);
     expect(canUpload(stranger, booking(), "client")).toBe(false);
     expect(canUpload(staff, booking({ status: "cancelled" }), "preview")).toBe(false);
+    // A team member who booked a session can send stems like any client.
+    const ownBooking = booking({ customer_id: "staff" });
+    expect(canUpload(staff, ownBooking, "client")).toBe(true);
+    expect(canUpload(staff, booking(), "client")).toBe(false);
   });
 
   it("split big files into parts R2 accepts", () => {

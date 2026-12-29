@@ -92,8 +92,9 @@ export function canDownload(
 /** May this person upload this kind of file to this booking? */
 export function canUpload(viewer: Viewer, b: Owned, kind: FileKind): boolean {
   if (!active(b)) return false;
-  if (viewer.staff) return kind === "preview" || kind === "final";
-  return b.customer_id === viewer.id && kind === "client";
+  // Stems and references: whoever booked it, even if they're also on the team.
+  if (kind === "client") return b.customer_id === viewer.id;
+  return viewer.staff;
 }
 
 export const maxUploadBytes = (viewer: Viewer) =>
