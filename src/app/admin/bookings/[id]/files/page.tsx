@@ -20,6 +20,7 @@ import { r2Configured } from "@/lib/r2";
 import { createAdminClient } from "@/lib/supabase/server";
 import { formatWhen } from "@/lib/time";
 import { FILE_NOTICES } from "@/lib/file-notices";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = { title: "Files", robots: { index: false } };
 
@@ -165,7 +166,7 @@ export default function FilesPage(
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Files</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Files {...props} />
       </Suspense>
     </div>

@@ -8,6 +8,7 @@ import { loadBookingDetails } from "@/lib/bookings";
 import { publicEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Booking } from "@/lib/types";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Deliver files",
@@ -142,7 +143,7 @@ export default function DeliverPage(props: PageProps<"/admin/deliver">) {
         </Link>
         <h1 className="mt-2 text-2xl font-semibold text-ink">Deliver files</h1>
       </div>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Deliver {...props} />
       </Suspense>
     </div>

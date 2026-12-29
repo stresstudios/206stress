@@ -5,6 +5,7 @@ import { PasskeyManager } from "@/components/passkey-manager";
 import { ProfileForm } from "@/components/profile-form";
 import { loadAccountProfile } from "@/lib/account/profile";
 import { createClient } from "@/lib/supabase/server";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Set up a passkey",
@@ -58,7 +59,7 @@ export default function PasskeySetupPage(props: PageProps<"/account/passkey">) {
   return (
     <div className="mx-auto max-w-md space-y-6">
       <h1 className="text-2xl font-semibold text-ink">Set up your account</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Setup {...props} />
       </Suspense>
     </div>

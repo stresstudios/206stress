@@ -12,6 +12,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { paymentSummary } from "@/lib/payment-summary";
 import { formatMoney, formatWhen } from "@/lib/time";
 import { balanceDueCents, canPayBalance } from "@/lib/types";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Pay your balance",
@@ -75,7 +76,7 @@ export default function PayPage({ params }: PageProps<"/pay/[id]">) {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Pay your balance</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Balance params={params} />
       </Suspense>
     </div>

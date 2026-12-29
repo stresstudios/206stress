@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { getSessionUser, isStaff } from "@/lib/auth";
 import "./globals.css";
+import { LogoBackdrop } from "@/components/spinning-logo";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -60,6 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
+        <LogoBackdrop />
         <header className="border-b border-edge">
           <nav className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 text-sm text-bark">
             <Link href="/" className="flex items-center gap-3 font-semibold tracking-wide text-ink">

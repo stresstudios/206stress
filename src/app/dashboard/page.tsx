@@ -24,6 +24,7 @@ import {
   type BookingFile,
   type Service,
 } from "@/lib/types";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -388,7 +389,7 @@ export default function DashboardPage({
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Dashboard</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
     </div>

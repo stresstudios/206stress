@@ -40,6 +40,7 @@ import {
   setUserRole,
   undoManualPayment,
 } from "./actions";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -1233,7 +1234,7 @@ export default function AdminPage({ searchParams }: PageProps<"/admin">) {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Admin</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Admin searchParams={searchParams} />
       </Suspense>
     </div>

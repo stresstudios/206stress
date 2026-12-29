@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { priceLabel } from "@/lib/pricing";
 import { createPublicClient } from "@/lib/supabase/server";
 import type { Service } from "@/lib/types";
+import { InlineLoader } from "@/components/spinning-logo";
 
 async function Services() {
   const { data } = await createPublicClient()
@@ -67,7 +68,7 @@ export default function Home() {
           <h2 className="text-lg font-medium text-ink">Sessions</h2>
           <p className="text-xs text-bark">Prices as of 2026</p>
         </div>
-        <Suspense fallback={<p className="text-bark">Loading sessions…</p>}>
+        <Suspense fallback={<InlineLoader label="Loading sessions…" />}>
           <Services />
         </Suspense>
       </section>

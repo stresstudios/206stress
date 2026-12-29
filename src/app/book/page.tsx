@@ -8,6 +8,7 @@ import { publicEnv, squareConfig } from "@/lib/env";
 import { createPublicClient } from "@/lib/supabase/server";
 import { addDays, dateInTz } from "@/lib/time";
 import type { Service, ServiceAddon } from "@/lib/types";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Book a session",
@@ -41,7 +42,7 @@ export default function BookPage() {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold text-ink">Book a session</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Booking />
       </Suspense>
     </div>

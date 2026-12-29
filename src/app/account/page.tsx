@@ -11,6 +11,7 @@ import { ProfileForm } from "@/components/profile-form";
 import { SignInMethods } from "@/components/sign-in-methods";
 import { loadAccountProfile } from "@/lib/account/profile";
 import { getSessionUser } from "@/lib/auth";
+import { PageLoader } from "@/components/spinning-logo";
 
 export const metadata: Metadata = {
   title: "Account",
@@ -103,7 +104,7 @@ export default function AccountPage({ searchParams }: PageProps<"/account">) {
   return (
     <div className="mx-auto max-w-md space-y-6">
       <h1 className="text-2xl font-semibold text-ink">Your account</h1>
-      <Suspense fallback={<p className="text-bark">Loading…</p>}>
+      <Suspense fallback={<PageLoader />}>
         <Account searchParams={searchParams} />
       </Suspense>
     </div>

@@ -40,3 +40,17 @@ body {
 main [id] {
   scroll-margin-top: 4.5rem;
 }
+
+/* The loading screen waits a moment before appearing, so a page that
+   loads quickly never flashes it. */
+.page-loader {
+  animation: page-loader-in 200ms ease-out 180ms both;
+}
+@keyframes page-loader-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
