@@ -167,7 +167,7 @@ export function bookingConfirmedEmail(b: EmailBooking): Email {
       rows: summaryRows(b),
       button: { label: "View my bookings", url: b.bookingsUrl },
       footnote: {
-        text: "Need to cancel or reschedule? Give us 48 hours' notice.",
+        text: "Need to cancel or reschedule? Let us know at least 1 hour before your session starts.",
         label: "Cancellation policy",
         url: new URL("/terms#3-cancellations", b.bookingsUrl).toString(),
       },

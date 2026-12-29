@@ -11,7 +11,7 @@ const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of Service" updated="December 28, 2026">
+    <LegalPage title="Terms of Service" updated="December 29, 2026">
       <section>
         <p>
           These terms are an agreement between you and Stress Studios, LLC (&quot;Stress
@@ -27,8 +27,10 @@ export default function TermsPage() {
         <h2>1. Your account</h2>
         <ul>
           <li>
-            You must be at least 18 to create an account and book. Someone under 18 may attend a
-            session only when a parent or guardian books it and accepts these terms for them.
+            You must be at least 16 to create an account and book. If you are 16 or 17, you need
+            permission from a parent or guardian, who also accepts these terms for you. Someone
+            under 16 may attend a session only when a parent or guardian books it and accepts these
+            terms for them.
           </li>
           <li>
             Give accurate contact details and keep them current. We use them for confirmations,
@@ -86,17 +88,17 @@ export default function TermsPage() {
         <h2>3. Cancellations, rescheduling and refunds</h2>
         <ul>
           <li>
-            <strong>If you reschedule</strong> at least 48 hours before your session starts, we will
+            <strong>If you reschedule</strong> at least 1 hour before your session starts, we will
             move your booking and your payment to a new available time once, at no charge.
           </li>
           <li>
-            <strong>If you cancel</strong> at least 48 hours before your session, any amount you
+            <strong>If you cancel</strong> at least 1 hour before your session starts, any amount you
             paid beyond the deposit is refunded. Deposits are non-refundable because they reserve
             time and staff we turn other clients away for.
           </li>
           <li>
             <strong>Late cancellations and no-shows.</strong> If you cancel or reschedule less than
-            48 hours before your session, or don&apos;t show up, your payment is not refunded.
+            1 hour before your session starts, or don&apos;t show up, your payment is not refunded.
             If you arrive late, your session still ends at the booked time.
           </li>
           <li>
@@ -150,9 +152,14 @@ export default function TermsPage() {
           <li>
             <strong>You own your work.</strong> Your music, lyrics, recordings, footage and other
             material you bring or create in a session belong to you (or whoever you&apos;ve agreed
-            they belong to). Once you&apos;ve paid in full, you own the final files we deliver for
-            your project, subject to the rights of others (for example samples, beats or other
-            artists).
+            they belong to).
+          </li>
+          <li>
+            <strong>Master files after payment.</strong> The master files we produce for you (such
+            as final recordings, mixes, masters and edited video) stay the property of Stress
+            Studios until your payment is collected in full. Once it is, ownership of those files
+            passes to you, subject to the rights of others (for example samples, beats or other
+            artists). Until then, you may not release, distribute or sell them.
           </li>
           <li>
             <strong>You must have the rights.</strong> You confirm you have permission to use

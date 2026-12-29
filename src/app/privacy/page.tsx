@@ -280,8 +280,10 @@ export default function PrivacyPage() {
         <h2>8. Children</h2>
         <p>
           The Site is not intended for children under 13, and we don&apos;t
-          knowingly collect their information. Bookings for anyone under 18 must
-          be made by a parent or guardian. If you believe a child has given us
+          knowingly collect their information. You must be 16 or older to create
+          an account, and 16- and 17-year-olds need a parent&apos;s or
+          guardian&apos;s permission. Bookings for anyone under 16 must be made
+          by a parent or guardian. If you believe a child has given us
           information, contact us and we will delete it.
         </p>
       </section>
