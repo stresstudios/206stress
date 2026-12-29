@@ -5,7 +5,14 @@ import {
   mergeIntervals,
   slotsWithAnyoneFree,
 } from "@/lib/availability/intervals";
-import { addDays, dateInTz, localDayBounds, weekdayOf, zonedTimeToUtc } from "@/lib/time";
+import {
+  addDays,
+  dateInTz,
+  localDayBounds,
+  weekdayOf,
+  zonedTimeToUtc,
+} from "@/lib/time";
+import { MIN_NOTICE_MINUTES, SLOT_STEP_MINUTES } from "@/lib/availability";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -31,9 +38,16 @@ describe("mergeIntervals", () => {
 });
 
 describe("consolidated availability", () => {
-  const day = { start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T16:00:00Z") };
-  const engineer = [{ start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T11:00:00Z") }];
-  const producer = [{ start: at("2030-01-07T13:30:00Z"), end: at("2030-01-07T14:00:00Z") }];
+  const day = {
+    start: at("2030-01-07T10:00:00Z"),
+    end: at("2030-01-07T16:00:00Z"),
+  };
+  const engineer = [
+    { start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T11:00:00Z") },
+  ];
+  const producer = [
+    { start: at("2030-01-07T13:30:00Z"), end: at("2030-01-07T14:00:00Z") },
+  ];
 
   it("offers a slot only when every required person is free", () => {
     const slots = generateSlots({
@@ -83,7 +97,9 @@ describe("consolidated availability", () => {
     const durationMs = 3 * HOUR;
     const slots = generateSlots({
       windows: [{ start: day.start, end: day.end - 1 + durationMs }],
-      busy: [{ start: at("2030-01-07T12:00:00Z"), end: at("2030-01-07T13:00:00Z") }],
+      busy: [
+        { start: at("2030-01-07T12:00:00Z"), end: at("2030-01-07T13:00:00Z") },
+      ],
       durationMs,
       stepMs: 60 * MIN,
     });
@@ -96,7 +112,12 @@ describe("consolidated availability", () => {
 
   it("returns nothing when the day is fully blocked", () => {
     expect(
-      generateSlots({ windows: [day], busy: [day], durationMs: HOUR, stepMs: 30 * MIN }),
+      generateSlots({
+        windows: [day],
+        busy: [day],
+        durationMs: HOUR,
+        stepMs: 30 * MIN,
+      }),
     ).toEqual([]);
   });
 });
@@ -105,15 +126,25 @@ describe("time zones", () => {
   const LA = "America/Los_Angeles";
 
   it("converts studio wall time to UTC in winter and summer", () => {
-    expect(zonedTimeToUtc("2030-01-15", 10 * 60, LA).toISOString()).toBe("2030-01-15T18:00:00.000Z");
-    expect(zonedTimeToUtc("2030-07-15", 10 * 60, LA).toISOString()).toBe("2030-07-15T17:00:00.000Z");
+    expect(zonedTimeToUtc("2030-01-15", 10 * 60, LA).toISOString()).toBe(
+      "2030-01-15T18:00:00.000Z",
+    );
+    expect(zonedTimeToUtc("2030-07-15", 10 * 60, LA).toISOString()).toBe(
+      "2030-07-15T17:00:00.000Z",
+    );
   });
 
   it("is correct on both DST changeover days", () => {
     // 2030-03-10: clocks jump 02:00 -> 03:00. 2030-11-03: 02:00 -> 01:00.
-    expect(zonedTimeToUtc("2030-03-10", 10 * 60, LA).toISOString()).toBe("2030-03-10T17:00:00.000Z");
-    expect(zonedTimeToUtc("2030-03-10", 0, LA).toISOString()).toBe("2030-03-10T08:00:00.000Z");
-    expect(zonedTimeToUtc("2030-11-03", 10 * 60, LA).toISOString()).toBe("2030-11-03T18:00:00.000Z");
+    expect(zonedTimeToUtc("2030-03-10", 10 * 60, LA).toISOString()).toBe(
+      "2030-03-10T17:00:00.000Z",
+    );
+    expect(zonedTimeToUtc("2030-03-10", 0, LA).toISOString()).toBe(
+      "2030-03-10T08:00:00.000Z",
+    );
+    expect(zonedTimeToUtc("2030-11-03", 10 * 60, LA).toISOString()).toBe(
+      "2030-11-03T18:00:00.000Z",
+    );
   });
 
   it("local days are 23 or 25 hours long on DST changeovers", () => {
@@ -135,14 +166,33 @@ describe("time zones", () => {
 });
 
 describe("slotsWithAnyoneFree", () => {
-  const day = { start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T13:00:00Z") };
+  const day = {
+    start: at("2030-01-07T10:00:00Z"),
+    end: at("2030-01-07T13:00:00Z"),
+  };
   const opts = { windows: [day], durationMs: HOUR, stepMs: HOUR };
 
   it("offers a slot when any one person is free and lists who", () => {
     const slots = slotsWithAnyoneFree(
       [
-        { id: "a", busy: [{ start: at("2030-01-07T10:00:00Z"), end: at("2030-01-07T11:00:00Z") }] },
-        { id: "b", busy: [{ start: at("2030-01-07T11:00:00Z"), end: at("2030-01-07T13:00:00Z") }] },
+        {
+          id: "a",
+          busy: [
+            {
+              start: at("2030-01-07T10:00:00Z"),
+              end: at("2030-01-07T11:00:00Z"),
+            },
+          ],
+        },
+        {
+          id: "b",
+          busy: [
+            {
+              start: at("2030-01-07T11:00:00Z"),
+              end: at("2030-01-07T13:00:00Z"),
+            },
+          ],
+        },
       ],
       opts,
     );
@@ -151,7 +201,9 @@ describe("slotsWithAnyoneFree", () => {
   });
 
   it("drops times when everyone is busy, and pads each person's own sessions", () => {
-    const busy = [{ start: at("2030-01-07T11:00:00Z"), end: at("2030-01-07T12:00:00Z") }];
+    const busy = [
+      { start: at("2030-01-07T11:00:00Z"), end: at("2030-01-07T12:00:00Z") },
+    ];
     const slots = slotsWithAnyoneFree(
       [
         { id: "a", busy },
@@ -161,5 +213,38 @@ describe("slotsWithAnyoneFree", () => {
       15 * MIN,
     );
     expect(starts(slots)).toEqual([]);
+  });
+});
+
+describe("2-hour notice", () => {
+  const tz = "America/Los_Angeles";
+  // Studio-local times on an ordinary day, as "HH:MM" in Pacific time.
+  const pacific = (hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return Number(zonedTimeToUtc("2030-01-08", h * 60 + m, tz));
+  };
+  const firstStart = (now: number) => {
+    const day = localDayBounds("2030-01-08", tz);
+    const [first] = generateSlots({
+      windows: [{ start: day.start, end: day.end + 24 * HOUR }],
+      busy: [],
+      durationMs: 2 * HOUR,
+      stepMs: SLOT_STEP_MINUTES * MIN,
+      notBefore: now + MIN_NOTICE_MINUTES * MIN,
+    });
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(first.start);
+  };
+
+  it("booking at 11:00am offers 1:00pm first, never 11 or 12", () => {
+    expect(firstStart(pacific("11:00"))).toBe("1:00 PM");
+  });
+
+  it("booking a few minutes later moves to the next start after 2 hours", () => {
+    expect(firstStart(pacific("11:05"))).toBe("1:30 PM");
+    expect(firstStart(pacific("11:30"))).toBe("1:30 PM");
   });
 });

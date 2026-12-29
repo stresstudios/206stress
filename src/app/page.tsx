@@ -52,7 +52,7 @@ export default function Home() {
       <section className="space-y-5">
         <h1 className="text-4xl font-semibold tracking-tight text-ink">Book studio time</h1>
         <p className="max-w-xl text-bark">
-          We&apos;re open 24/7. Pick a session, choose any open time at least 2 hours from
+          Pick a session, choose any open time at least 2 hours from
           now, and lock it in with a deposit. Times shown are the ones when the room and your
           engineer are both free.
         </p>

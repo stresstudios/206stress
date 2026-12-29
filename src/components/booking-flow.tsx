@@ -453,7 +453,7 @@ export function BookingFlow({
               <span className="text-bark">({timeZone.replace(/_/g, " ")})</span>
             </h2>
             <p className="text-xs text-bark">
-              Open 24/7. Sessions can start any time at least 2 hours from now
+              Sessions can start any time at least 2 hours from now
               and may run past midnight.
             </p>
             {slots === null ? (
